@@ -331,6 +331,33 @@ function tripMeta(t) {
 function buildItem(m, nights) {
   return { id: uid(), src: m.id, name: m.name, cat: m.cat, qty: computeQty(m.qty, nights), packed: false };
 }
+/* Push a master item's current name/category/quantity/tags into every trip.
+   Fields the user changed on a trip (nameEdited/catEdited/qtyEdited) are left alone.
+   Tags: trips that now match gain the item (unless it was removed there on purpose);
+   trips that no longer match lose it, unless it's already packed. */
+function propagate(m) {
+  let trips = 0;
+  S.trips.forEach(t => {
+    let changed = false;
+    const fits = matches(m, t.tags);
+    const linked = t.items.filter(i => i.src === m.id);
+    if (!fits) {
+      const before = t.items.length;
+      t.items = t.items.filter(i => i.src !== m.id || i.packed);
+      if (t.items.length !== before) changed = true;
+    } else if (!linked.length && !(t.removed || []).includes(m.id)) {
+      t.items.push(buildItem(m, t.nights)); changed = true;
+    }
+    t.items.forEach(i => {
+      if (i.src !== m.id) return;
+      if (!i.nameEdited && i.name !== m.name) { i.name = m.name; changed = true; }
+      if (!i.catEdited && i.cat !== m.cat) { i.cat = m.cat; changed = true; }
+      if (!i.qtyEdited) { const q = computeQty(m.qty, t.nights); if (q !== i.qty) { i.qty = q; changed = true; } }
+    });
+    if (changed) trips++;
+  });
+  return trips;
+}
 function newFromMaster(t) {
   const removed = t.removed || [];
   return S.items.filter(m => matches(m, t.tags) && !t.items.some(i => i.src === m.id) && !removed.includes(m.id));
@@ -653,6 +680,7 @@ function masterSheet(m, opts = {}) {
         </div>
       </div>
       <div class="preview" id="qPreview"></div>
+      ${!isNew && S.trips.length ? '<p class="hint">Saving updates existing trips too, except fields you changed by hand on a trip.</p>' : ''}
       <button class="btn primary mt" type="button" data-sact="save">Save</button>
       ${!isNew ? '<button class="btn danger" type="button" data-sact="del">Delete from master list</button>' : ''}
     </form>`, {
@@ -666,7 +694,10 @@ function masterSheet(m, opts = {}) {
         opts.onSaved && opts.onSaved(item);
         toast('Saved to master list');
       } else {
-        Object.assign(m, out); save(); closeSheet();
+        Object.assign(m, out);
+        const n = propagate(m);
+        save(); closeSheet();
+        if (n) toast(`Updated in ${n} trip${n === 1 ? '' : 's'}`);
       }
       render();
     },
@@ -706,19 +737,31 @@ function tripItemSheet(t, i) {
       <label class="field"><span>Item</span><input class="in" id="iName" value="${esc(i.name)}"></label>
       <label class="field"><span>Quantity (blank = none)</span><input class="in" id="iQty" type="number" inputmode="numeric" min="0" value="${i.qty ?? ''}"></label>
       <label class="field"><span>Category</span><select class="in" id="iCat">${catOptions(i.cat)}</select></label>
-      <p class="hint">${m ? 'From your master list. Edits here only affect this trip.' : 'Trip-only item.'}</p>
+      <p class="hint">${m
+        ? 'From your master list. Fields you change here stay as you set them on this trip; the rest follow master-list edits.'
+        : 'Trip-only item.'}</p>
       <button class="btn primary mt" type="button" data-sact="save">Save</button>
       ${!i.src ? '<button class="btn" type="button" data-sact="promote">Save to master list…</button>' : ''}
+      ${m && (i.nameEdited || i.catEdited || i.qtyEdited) ? '<button class="btn" type="button" data-sact="reset">Reset to master list</button>' : ''}
       <button class="btn danger" type="button" data-sact="del">Remove from this trip</button>
     </form>`, {
     save: () => {
-      i.name = $('#iName').value.trim() || i.name;
+      const name = $('#iName').value.trim() || i.name;
+      if (name !== i.name) i.nameEdited = true;
+      i.name = name;
       const qv = $('#iQty').value.trim();
       const newQty = qv === '' || qv === '0' ? null : Math.max(1, parseInt(qv, 10) || 1);
       if (newQty !== i.qty) i.qtyEdited = true;
       i.qty = newQty;
-      i.cat = $('#iCat').value;
+      const cat = $('#iCat').value;
+      if (cat !== i.cat) i.catEdited = true;
+      i.cat = cat;
       save(); closeSheet(); render();
+    },
+    reset: () => {
+      delete i.nameEdited; delete i.catEdited; delete i.qtyEdited;
+      i.name = m.name; i.cat = m.cat; i.qty = computeQty(m.qty, t.nights);
+      save(); closeSheet(); render(); toast('Reset to master list');
     },
     promote: () => promote(t, i),
     del: () => {
