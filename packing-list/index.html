@@ -16,11 +16,16 @@
   --shadow:0 1px 3px rgba(0,0,0,.12);
 }
 @media (prefers-color-scheme: dark){
-  :root{
+  :root:not([data-theme="light"]){
     --bg:#000; --card:#1c1c1e; --text:#fff; --muted:#8e8e93; --sep:#38383a;
     --accent:#0a84ff; --green:#30d158; --red:#ff453a; --fill:#2c2c2e; --chip:#2c2c2e; --packed:#636366; --segon:#636366;
     --shadow:none;
   }
+}
+:root[data-theme="dark"]{
+  --bg:#000; --card:#1c1c1e; --text:#fff; --muted:#8e8e93; --sep:#38383a;
+  --accent:#0a84ff; --green:#30d158; --red:#ff453a; --fill:#2c2c2e; --chip:#2c2c2e; --packed:#636366; --segon:#636366;
+  --shadow:none;
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);
@@ -147,6 +152,16 @@ textarea.in{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:
 .icon:disabled{opacity:.25}
 .menu .row{width:100%;color:var(--accent)}
 .menu .row.danger{color:var(--red)}
+#dlg{position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.45)}
+#dlg.open{display:flex}
+.dlgbox{width:100%;max-width:300px;background:var(--card);border-radius:14px;overflow:hidden;text-align:center;animation:pop .18s ease-out}
+@keyframes pop{from{transform:scale(1.08);opacity:0}to{transform:none;opacity:1}}
+.dlgmsg{padding:20px 18px 18px;font-size:15px;line-height:1.4}
+.dlgbtns{display:flex;border-top:.5px solid var(--sep)}
+.dlgbtns button{flex:1;padding:13px;color:var(--accent);font-size:17px;text-align:center}
+.dlgbtns button+button{border-left:.5px solid var(--sep)}
+.dlgbtns .ok{font-weight:600}
+.dlgbtns .ok.danger{color:var(--red)}
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 24px);transform:translateX(-50%);background:rgba(60,60,67,.92);color:#fff;
   padding:10px 16px;border-radius:999px;font-size:15px;z-index:60;pointer-events:none;opacity:0;transition:opacity .2s}
 .toast.show{opacity:1}
@@ -164,6 +179,12 @@ textarea.in{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:
       <div class="side"></div>
     </div>
     <div id="sheetBody"></div>
+  </div>
+</div>
+<div id="dlg" role="alertdialog" aria-modal="true">
+  <div class="dlgbox">
+    <div class="dlgmsg" id="dlgMsg"></div>
+    <div class="dlgbtns"><button id="dlgCancel" type="button">Cancel</button><button id="dlgOk" class="ok" type="button">OK</button></div>
   </div>
 </div>
 <div class="toast" id="toast"></div>
@@ -314,6 +335,25 @@ function newFromMaster(t) {
   const removed = t.removed || [];
   return S.items.filter(m => matches(m, t.tags) && !t.items.some(i => i.src === m.id) && !removed.includes(m.id));
 }
+/* In-page confirm/alert. Native confirm()/alert() are blocked in sandboxed
+   frames (returning false silently) and unreliable in iOS home-screen apps. */
+function ask(msg, { ok = 'OK', danger = false, cancel = true } = {}) {
+  return new Promise(resolve => {
+    const dlg = $('#dlg'), okB = $('#dlgOk'), noB = $('#dlgCancel');
+    $('#dlgMsg').textContent = msg;
+    okB.textContent = ok;
+    okB.classList.toggle('danger', danger);
+    noB.style.display = cancel ? '' : 'none';
+    const done = v => { dlg.classList.remove('open'); okB.onclick = noB.onclick = null; document.removeEventListener('keydown', key, true); resolve(v); };
+    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } if (e.key === 'Enter') { e.preventDefault(); done(true); } };
+    okB.onclick = () => done(true);
+    noB.onclick = () => done(false);
+    document.addEventListener('keydown', key, true);
+    dlg.classList.add('open');
+    okB.focus();
+  });
+}
+const tell = msg => ask(msg, { cancel: false });
 let toastTimer;
 function toast(msg) {
   const el = $('#toast'); el.textContent = msg; el.classList.add('show');
@@ -521,7 +561,7 @@ sheetBody.addEventListener('submit', e => {
   const fn = sheetActions.submit || sheetActions.save;
   fn && fn();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').classList.contains('open')) closeSheet(); });
 
 /* ---------- trip form (new / edit) ---------- */
 function tripSheet(t) {
@@ -542,7 +582,7 @@ function tripSheet(t) {
       <div class="preview" id="tPreview"></div>
       <button class="btn primary mt" type="button" data-sact="save">${isNew ? 'Create trip' : 'Save'}</button>
     </form>`, {
-    save: () => {
+    save: async () => {
       const name = $('#tName').value.trim() || 'Untitled trip';
       const start = $('#tStart').value;
       const nights = Math.max(0, parseInt($('#tNights').value, 10) || 0);
@@ -563,7 +603,7 @@ function tripSheet(t) {
         return m && !matches(m, tags);
       });
       if ((toAdd.length || toRemove.length) &&
-          !confirm(`Tag change will add ${toAdd.length} item${toAdd.length === 1 ? '' : 's'} and remove ${toRemove.length} unpacked item${toRemove.length === 1 ? '' : 's'}. Continue?`)) return;
+          !(await ask(`Tag change will add ${toAdd.length} item${toAdd.length === 1 ? '' : 's'} and remove ${toRemove.length} unpacked item${toRemove.length === 1 ? '' : 's'}. Continue?`, { ok: 'Continue' }))) return;
       Object.assign(t, { name, start, nights, tags });
       t.items = t.items.filter(i => !toRemove.includes(i));
       toAdd.forEach(m => t.items.push(buildItem(m, nights)));
@@ -630,8 +670,8 @@ function masterSheet(m, opts = {}) {
       }
       render();
     },
-    del: () => {
-      if (!confirm(`Delete “${m.name}” from the master list? Existing trips keep their copy.`)) return;
+    del: async () => {
+      if (!(await ask(`Delete “${m.name}” from the master list? Existing trips keep their copy.`, { ok: 'Delete', danger: true }))) return;
       S.items = S.items.filter(x => x !== m); save(); closeSheet(); render();
     }
   }, () => {
@@ -748,8 +788,8 @@ function tripMenu(t) {
       ui.collapsed[t.id] = Object.fromEntries([...S.categories.map(c => c.id), '_other'].map(id => [id, true]));
       saveUI(); closeSheet(); render();
     },
-    uncheck: () => {
-      if (!confirm('Uncheck every item on this trip?')) return;
+    uncheck: async () => {
+      if (!(await ask('Uncheck every item on this trip?', { ok: 'Uncheck all' }))) return;
       t.items.forEach(i => i.packed = false); save(); closeSheet(); render();
     },
     dup: () => {
@@ -758,8 +798,8 @@ function tripMenu(t) {
       copy.items.forEach(i => { i.id = uid(); i.packed = false; });
       S.trips.push(copy); save(); closeSheet(); location.hash = '#/trip/' + copy.id;
     },
-    del: () => {
-      if (!confirm(`Delete “${t.name}”? This cannot be undone.`)) return;
+    del: async () => {
+      if (!(await ask(`Delete “${t.name}”? This cannot be undone.`, { ok: 'Delete', danger: true }))) return;
       S.trips = S.trips.filter(x => x !== t); delete ui.collapsed[t.id]; save(); saveUI(); closeSheet(); location.hash = '#/';
     }
   });
@@ -794,7 +834,7 @@ function catsSheet() {
     down: b => { sync(); const k = +b.dataset.k; [work[k + 1], work[k]] = [work[k], work[k + 1]]; draw(); },
     del: b => {
       sync(); const k = +b.dataset.k; const n = used(work[k].id);
-      if (n) { alert(`“${work[k].name}” has ${n} master item${n === 1 ? '' : 's'}. Move or delete them first.`); return; }
+      if (n) { tell(`“${work[k].name}” has ${n} master item${n === 1 ? '' : 's'}. Move or delete them first.`); return; }
       work.splice(k, 1); draw();
     },
     save: () => {
@@ -831,11 +871,11 @@ function tagsSheet() {
     sync(); if (!work.some(t => t.name === v)) work.push({ orig: null, name: v }); draw(); $('#newTag').focus();
   };
   openSheet('Tags', '', {
-    del: b => {
+    del: async b => {
       sync(); const k = +b.dataset.k; const t = work[k];
       if (t.orig) {
         const solo = S.items.filter(i => i.tags.length === 1 && i.tags[0] === t.orig).length;
-        if (solo && !confirm(`${solo} item${solo === 1 ? '' : 's'} only use “${t.orig}”. Removing the tag makes ${solo === 1 ? 'it an Always item' : 'them Always items'} (packed on every trip). Continue?`)) return;
+        if (solo && !(await ask(`${solo} item${solo === 1 ? '' : 's'} only use “${t.orig}”. Removing the tag makes ${solo === 1 ? 'it an Always item' : 'them Always items'} (packed on every trip). Continue?`, { ok: 'Remove tag', danger: true }))) return;
       }
       work.splice(k, 1); draw();
     },
@@ -904,18 +944,18 @@ const actions = {
     inp.click();
   },
   importPaste: () => restore($('#importText').value),
-  resetAll: () => {
-    if (!confirm('Delete all trips and your master list, and reload the starter list?')) return;
-    if (!confirm('Really? Export a backup first if unsure.')) return;
+  resetAll: async () => {
+    if (!(await ask('Delete all trips and your master list, and reload the starter list?', { ok: 'Reset', danger: true }))) return;
+    if (!(await ask('Really? Export a backup first if unsure.', { ok: 'Erase everything', danger: true }))) return;
     S = seed(); ui = { collapsed: {}, filter: null }; save(); saveUI(); location.hash = '#/'; render(); toast('Reset');
   }
 };
 
-function restore(text) {
+async function restore(text) {
   let d;
-  try { d = JSON.parse(text); } catch { alert('That isn’t valid backup text.'); return; }
-  if (!valid(d)) { alert('That file doesn’t look like a packing list backup.'); return; }
-  if (!confirm(`Replace current data with backup (${d.items.length} master items, ${d.trips.length} trips)?`)) return;
+  try { d = JSON.parse(text); } catch { tell('That isn’t valid backup text.'); return; }
+  if (!valid(d)) { tell('That file doesn’t look like a packing list backup.'); return; }
+  if (!(await ask(`Replace current data with backup (${d.items.length} master items, ${d.trips.length} trips)?`, { ok: 'Replace', danger: true }))) return;
   S = d; save(); toast('Restored'); location.hash = '#/'; render();
 }
 
