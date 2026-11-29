@@ -200,13 +200,13 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 function seed() {
   const cats = ['Clothing','Bathroom','Health','Electronics','Documents & Money','Fun','Gear'].map(name => ({ id: uid(), name }));
   const C = Object.fromEntries(cats.map(c => [c.name, c.id]));
-  const N = (per, add, max) => ({ mode: 'nights', per, add, max });
+  const N = (rate, add, max) => ({ mode: 'nights', rate, add, max });
   const F = n => ({ mode: 'fixed', n });
   const raw = [
     ['Clothing','Underwear',[],N(1,1,8)],
     ['Clothing','Socks',[],N(1,1,8)],
     ['Clothing','T-shirts',[],N(1,0,6)],
-    ['Clothing','Pants / shorts',[],N(3,1,3)],
+    ['Clothing','Pants / shorts',[],N(0.5,0,3)],
     ['Clothing','Pajamas',[],F(1)],
     ['Clothing','Sneakers',[],null],
     ['Clothing','Light jacket / hoodie',[],null],
@@ -219,7 +219,7 @@ function seed() {
     ['Clothing','Work outfits',['work'],N(1,0,5)],
     ['Clothing','Dress outfit',['formal'],F(1)],
     ['Clothing','Dress shoes',['formal','work'],null],
-    ['Clothing','Workout clothes',['gym'],N(2,0,3)],
+    ['Clothing','Workout clothes',['gym'],N(0.5,0,3)],
     ['Clothing','Hiking boots',['hiking'],null],
     ['Clothing','Rain jacket',['hiking'],null],
     ['Bathroom','Toothbrush',[],null],
@@ -273,8 +273,16 @@ function seed() {
 function valid(d) {
   return d && Array.isArray(d.categories) && Array.isArray(d.items) && Array.isArray(d.trips) && Array.isArray(d.tags);
 }
+/* Older data stored "1 per X nights" as {per}. Convert to "X per night" as {rate}. */
+function migrate(d) {
+  d.items.forEach(m => {
+    const q = m.qty;
+    if (q && q.mode === 'nights' && q.rate == null) { q.rate = 1 / Math.max(1, q.per || 1); delete q.per; }
+  });
+  return d;
+}
 function load() {
-  try { const d = JSON.parse(localStorage.getItem(KEY)); return valid(d) ? d : null; } catch { return null; }
+  try { const d = JSON.parse(localStorage.getItem(KEY)); return valid(d) ? migrate(d) : null; } catch { return null; }
 }
 let S = load() || seed();
 let ui = (() => { try { return JSON.parse(localStorage.getItem(UIKEY)) || {}; } catch { return {}; } })();
@@ -295,15 +303,16 @@ const matches = (m, tags) => !m.tags.length || m.tags.some(t => tags.includes(t)
 function computeQty(r, nights) {
   if (!r || r.mode === 'none') return null;
   if (r.mode === 'fixed') return Math.max(1, r.n || 1);
-  const per = Math.max(1, r.per || 1);
-  let q = Math.ceil((nights || 0) / per) + (r.add || 0);
+  const rate = r.rate > 0 ? r.rate : 1;
+  // round before ceil so float noise (e.g. 30 × 0.1 = 3.0000000000000004) doesn't add one
+  let q = Math.ceil(Math.round((nights || 0) * rate * 1000) / 1000) + (r.add || 0);
   if (r.max) q = Math.min(q, r.max);
   return Math.max(1, q);
 }
 function qtyLabel(r) {
   if (!r || r.mode === 'none') return '';
   if (r.mode === 'fixed') return '×' + r.n;
-  let s = r.per === 1 ? '1 per night' : `1 per ${r.per} nights`;
+  let s = `${+(r.rate > 0 ? r.rate : 1).toFixed(2)} per night`;
   if (r.add) s += ` +${r.add}`;
   if (r.max) s += `, max ${r.max}`;
   return s;
@@ -674,12 +683,13 @@ function masterSheet(m, opts = {}) {
       <div id="qFixed" class="field"><input class="in" id="qN" type="number" inputmode="numeric" min="1" value="${q.n || 1}"></div>
       <div id="qNights" class="field">
         <div class="trio">
-          <label>1 per X nights<input class="in" id="qPer" type="number" inputmode="numeric" min="1" value="${q.per || 1}"></label>
+          <label>per night<input class="in" id="qRate" type="number" inputmode="decimal" min="0.1" step="0.5" value="${+(q.rate > 0 ? q.rate : 1).toFixed(2)}"></label>
           <label>plus extra<input class="in" id="qAdd" type="number" inputmode="numeric" min="0" value="${q.add ?? 0}"></label>
           <label>max (0 = none)<input class="in" id="qMax" type="number" inputmode="numeric" min="0" value="${q.max ?? 0}"></label>
         </div>
       </div>
       <div class="preview" id="qPreview"></div>
+      <p class="hint" id="qHelp">Nights × per night, rounded up, plus extra. Use 0.5 for every other night.</p>
       ${!isNew && S.trips.length ? '<p class="hint">Saving updates existing trips too, except fields you changed by hand on a trip.</p>' : ''}
       <button class="btn primary mt" type="button" data-sact="save">Save</button>
       ${!isNew ? '<button class="btn danger" type="button" data-sact="del">Delete from master list</button>' : ''}
@@ -709,6 +719,7 @@ function masterSheet(m, opts = {}) {
     const md = sheetBody.querySelector('input[name=qm]:checked').value;
     $('#qFixed').style.display = md === 'fixed' ? '' : 'none';
     $('#qNights').style.display = md === 'nights' ? '' : 'none';
+    $('#qHelp').style.display = md === 'nights' ? '' : 'none';
     const r = readQty();
     $('#qPreview').textContent = md === 'nights'
       ? 'Nights → qty:  ' + [1, 3, 5, 7, 10].map(n => `${n} → ${computeQty(r, n)}`).join('  ·  ')
@@ -720,7 +731,7 @@ function masterSheet(m, opts = {}) {
     if (md === 'fixed') return { mode: 'fixed', n: Math.max(1, parseInt($('#qN').value, 10) || 1) };
     if (md === 'nights') return {
       mode: 'nights',
-      per: Math.max(1, parseInt($('#qPer').value, 10) || 1),
+      rate: parseFloat($('#qRate').value) > 0 ? parseFloat($('#qRate').value) : 1,
       add: Math.max(0, parseInt($('#qAdd').value, 10) || 0),
       max: Math.max(0, parseInt($('#qMax').value, 10) || 0)
     };
@@ -999,7 +1010,7 @@ async function restore(text) {
   try { d = JSON.parse(text); } catch { tell('That isn’t valid backup text.'); return; }
   if (!valid(d)) { tell('That file doesn’t look like a packing list backup.'); return; }
   if (!(await ask(`Replace current data with backup (${d.items.length} master items, ${d.trips.length} trips)?`, { ok: 'Replace', danger: true }))) return;
-  S = d; save(); toast('Restored'); location.hash = '#/'; render();
+  S = migrate(d); save(); toast('Restored'); location.hash = '#/'; render();
 }
 
 document.addEventListener('click', e => {
