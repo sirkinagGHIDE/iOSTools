@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Packing">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>Packing List</title>
+<style>
+:root{
+  --bg:#f2f2f7; --card:#fff; --text:#000; --muted:#8e8e93; --sep:#c6c6c8;
+  --accent:#007aff; --green:#34c759; --red:#ff3b30; --fill:#e3e3e8; --chip:#e5e5ea; --packed:#aeaeb2; --segon:#fff;
+  --shadow:0 1px 3px rgba(0,0,0,.12);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#000; --card:#1c1c1e; --text:#fff; --muted:#8e8e93; --sep:#38383a;
+    --accent:#0a84ff; --green:#30d158; --red:#ff453a; --fill:#2c2c2e; --chip:#2c2c2e; --packed:#636366; --segon:#636366;
+    --shadow:none;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:17px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+  -webkit-text-size-adjust:100%}
+body{padding-bottom:calc(env(safe-area-inset-bottom) + 48px)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent;text-align:inherit}
+a{color:inherit;text-decoration:none;-webkit-tap-highlight-color:transparent}
+input,select,textarea{font:inherit;font-size:17px;color:var(--text)}
+#app{max-width:640px;margin:0 auto;padding:0 16px}
+
+/* bars */
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);
+  padding:calc(env(safe-area-inset-top) + 6px) 0 6px;display:flex;align-items:center;gap:8px;min-height:50px}
+.bar h1{font-size:32px;font-weight:700;margin:6px 0 0}
+.bar .title{flex:1;text-align:center;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .side{width:84px;color:var(--accent)}
+.bar .side.r{text-align:right;font-size:24px;line-height:1}
+.back{color:var(--accent)}
+
+h2.sec{font-size:13px;font-weight:400;text-transform:uppercase;color:var(--muted);margin:24px 16px 6px;letter-spacing:.02em}
+.hint{font-size:13px;color:var(--muted);margin:6px 16px 0}
+.empty{color:var(--muted);text-align:center;margin:28px 0}
+
+/* grouped lists */
+.group{background:var(--card);border-radius:12px;overflow:hidden}
+.group>*:not(:last-child){border-bottom:.5px solid var(--sep)}
+.row{display:flex;align-items:center;gap:10px;padding:11px 16px;min-height:48px}
+.grow{flex:1;min-width:0}
+.ttl{font-weight:600}
+.sub{font-size:14px;color:var(--muted);margin-top:2px}
+.muted{color:var(--muted)}
+.chev{color:var(--muted);font-size:22px;line-height:1}
+.count{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pbar{height:4px;border-radius:2px;background:var(--fill);margin-top:8px;overflow:hidden}
+.pbar i{display:block;height:100%;background:var(--green);border-radius:2px;transition:width .25s}
+
+/* trip header */
+.tripmeta{margin:2px 4px 0;color:var(--muted);font-size:15px}
+.tagline{display:flex;flex-wrap:wrap;gap:6px;margin:8px 4px 0}
+.tag{font-size:13px;padding:3px 9px;border-radius:999px;background:var(--chip);color:var(--text)}
+.bigprog{display:flex;align-items:center;gap:10px;margin:12px 4px 0}
+.bigprog .pbar{flex:1;margin:0;height:6px}
+
+/* categories */
+.cat{margin-top:18px}
+.cathead{display:flex;align-items:center;gap:6px;width:100%;padding:6px 16px;font-size:13px;text-transform:uppercase;color:var(--muted);letter-spacing:.02em}
+.caret{display:inline-block;transition:transform .2s;font-size:11px}
+.cat.collapsed .caret{transform:rotate(-90deg)}
+.cat.collapsed .group{display:none}
+.catcount.done{color:var(--green);font-weight:600}
+
+/* items */
+.item{display:flex;align-items:center}
+.item .tap{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:12px 0 12px 16px;min-height:48px}
+.check{width:24px;height:24px;border-radius:50%;border:2px solid var(--sep);flex:none;display:grid;place-items:center;transition:background .15s,border-color .15s}
+.packed .check{background:var(--green);border-color:var(--green)}
+.packed .check::after{content:"";width:6px;height:11px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:translateY(-1px) rotate(45deg)}
+.iname{flex:1;min-width:0;overflow-wrap:anywhere}
+.packed .iname{text-decoration:line-through;color:var(--packed)}
+.qty{color:var(--muted);font-variant-numeric:tabular-nums;font-size:15px;flex:none}
+.packed .qty{color:var(--packed)}
+.mini{flex:none;font-size:12px;font-weight:600;color:var(--accent);background:var(--chip);padding:5px 8px;border-radius:8px;margin-left:8px}
+.more{flex:none;width:44px;height:48px;color:var(--muted);font-size:20px;text-align:center}
+.addrow{position:relative;margin:0}
+.addrow::before{content:"+";position:absolute;left:19px;top:50%;transform:translateY(-52%);color:var(--accent);font-size:24px;font-weight:300;pointer-events:none}
+.addrow input{width:100%;border:0;background:transparent;padding:13px 16px 13px 52px;outline:none}
+.addrow input::placeholder{color:var(--muted)}
+
+/* master rows */
+.mrow{display:flex;align-items:center;gap:10px;padding:10px 16px;min-height:48px;width:100%}
+.mtags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.mtags .tag{font-size:12px;padding:2px 7px}
+.tag.always{background:transparent;border:1px solid var(--sep);color:var(--muted)}
+
+/* chips & filter */
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:7px 13px;border-radius:999px;background:var(--chip);font-size:15px}
+.chip.on{background:var(--accent);color:#fff}
+.filter{display:flex;gap:8px;overflow-x:auto;padding:4px 0 2px;margin:8px -16px 0;padding-left:16px;padding-right:16px;scrollbar-width:none}
+.filter::-webkit-scrollbar{display:none}
+.filter .chip{flex:none}
+
+/* buttons */
+.btn{display:block;width:100%;padding:13px;border-radius:12px;background:var(--card);color:var(--accent);font-weight:600;text-align:center;margin-top:10px;font-size:17px}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.danger{color:var(--red)}
+.btn:disabled{opacity:.4}
+.mt{margin-top:16px}
+
+/* sheet */
+#sheetWrap{position:fixed;inset:0;z-index:50;display:none}
+#sheetWrap.open{display:block}
+.backdrop{position:absolute;inset:0;background:rgba(0,0,0,.4)}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;-webkit-overflow-scrolling:touch;
+  background:var(--bg);border-radius:14px 14px 0 0;padding:0 16px calc(env(safe-area-inset-bottom) + 20px);
+  max-width:640px;margin:0 auto;animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:.6}to{transform:none;opacity:1}}
+.sheethead{position:sticky;top:0;background:var(--bg);display:flex;align-items:center;padding:14px 0 10px;z-index:2}
+.sheethead .title{flex:1;text-align:center;font-weight:600}
+.sheethead .side{width:70px;color:var(--accent)}
+.field{display:block;margin-top:14px}
+.field>span{display:block;font-size:13px;text-transform:uppercase;color:var(--muted);margin:0 4px 6px;letter-spacing:.02em}
+.in{width:100%;padding:11px 12px;border-radius:10px;border:0;background:var(--card);outline:none;-webkit-appearance:none;appearance:none}
+select.in{background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:32px}
+textarea.in{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.stepper{display:flex;align-items:center;gap:0;background:var(--card);border-radius:10px;overflow:hidden}
+.stepper button{width:52px;height:44px;font-size:22px;color:var(--accent)}
+.stepper input{flex:1;text-align:center;border:0;background:transparent;height:44px;outline:none;font-variant-numeric:tabular-nums}
+.seg{display:flex;background:var(--fill);border-radius:9px;padding:2px}
+.seg label{flex:1;text-align:center;font-size:15px}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:block;padding:7px 4px;border-radius:7px}
+.seg input:checked+span{background:var(--segon);box-shadow:var(--shadow);font-weight:600}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.trio label{font-size:12px;color:var(--muted);text-align:center}
+.trio input{margin-top:4px;text-align:center}
+.preview{font-size:14px;color:var(--muted);margin:8px 4px 0}
+.editrow{display:flex;align-items:center;gap:4px;padding:6px 8px 6px 12px}
+.editrow input{flex:1;min-width:0;border:0;background:transparent;padding:8px 0;outline:none}
+.icon{width:38px;height:38px;color:var(--accent);font-size:18px;text-align:center}
+.icon.del{color:var(--red)}
+.icon:disabled{opacity:.25}
+.menu .row{width:100%;color:var(--accent)}
+.menu .row.danger{color:var(--red)}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 24px);transform:translateX(-50%);background:rgba(60,60,67,.92);color:#fff;
+  padding:10px 16px;border-radius:999px;font-size:15px;z-index:60;pointer-events:none;opacity:0;transition:opacity .2s}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="sheetWrap">
+  <div class="backdrop" data-act="closeSheet"></div>
+  <div class="sheet" role="dialog" aria-modal="true">
+    <div class="sheethead">
+      <button class="side" data-act="closeSheet">Cancel</button>
+      <div class="title" id="sheetTitle"></div>
+      <div class="side"></div>
+    </div>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= storage ================= */
+const KEY = 'packingList.v1', UIKEY = 'packingList.ui';
+const $ = s => document.querySelector(s);
+let _n = 0;
+const uid = () => Date.now().toString(36) + (_n++).toString(36) + Math.random().toString(36).slice(2, 6);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function seed() {
+  const cats = ['Clothing','Bathroom','Health','Electronics','Documents & Money','Fun','Gear'].map(name => ({ id: uid(), name }));
+  const C = Object.fromEntries(cats.map(c => [c.name, c.id]));
+  const N = (per, add, max) => ({ mode: 'nights', per, add, max });
+  const F = n => ({ mode: 'fixed', n });
+  const raw = [
+    ['Clothing','Underwear',[],N(1,1,8)],
+    ['Clothing','Socks',[],N(1,1,8)],
+    ['Clothing','T-shirts',[],N(1,0,6)],
+    ['Clothing','Pants / shorts',[],N(3,1,3)],
+    ['Clothing','Pajamas',[],F(1)],
+    ['Clothing','Sneakers',[],null],
+    ['Clothing','Light jacket / hoodie',[],null],
+    ['Clothing','Warm coat',['cold'],null],
+    ['Clothing','Hat & gloves',['cold'],null],
+    ['Clothing','Thermal base layer',['cold'],F(1)],
+    ['Clothing','Swimsuit',['beach'],F(2)],
+    ['Clothing','Sandals',['beach'],null],
+    ['Clothing','Sun hat',['beach'],null],
+    ['Clothing','Work outfits',['work'],N(1,0,5)],
+    ['Clothing','Dress outfit',['formal'],F(1)],
+    ['Clothing','Dress shoes',['formal','work'],null],
+    ['Clothing','Workout clothes',['gym'],N(2,0,3)],
+    ['Clothing','Hiking boots',['hiking'],null],
+    ['Clothing','Rain jacket',['hiking'],null],
+    ['Bathroom','Toothbrush',[],null],
+    ['Bathroom','Toothpaste',[],null],
+    ['Bathroom','Floss',[],null],
+    ['Bathroom','Deodorant',[],null],
+    ['Bathroom','Shampoo / conditioner',[],null],
+    ['Bathroom','Razor',[],null],
+    ['Bathroom','Hairbrush / comb',[],null],
+    ['Bathroom','Glasses / contacts',[],null],
+    ['Bathroom','Sunscreen',['beach','hiking'],null],
+    ['Bathroom','Lip balm',['cold'],null],
+    ['Health','Prescription meds',[],null],
+    ['Health','Pain reliever',[],null],
+    ['Health','Band-aids',['hiking'],null],
+    ['Health','Insect repellent',['hiking'],null],
+    ['Electronics','Phone charger',[],null],
+    ['Electronics','Headphones',[],null],
+    ['Electronics','Power bank',[],null],
+    ['Electronics','Watch charger',[],null],
+    ['Electronics','Laptop + charger',['work'],null],
+    ['Electronics','Travel adapter',['international'],null],
+    ['Documents & Money','Wallet',[],null],
+    ['Documents & Money','Driver’s license / ID',[],null],
+    ['Documents & Money','Credit cards',[],null],
+    ['Documents & Money','Some cash',[],null],
+    ['Documents & Money','Passport',['international'],null],
+    ['Documents & Money','Boarding pass',['flight'],null],
+    ['Documents & Money','Travel insurance info',['international'],null],
+    ['Fun','Sunglasses',[],null],
+    ['Fun','Book / Kindle',[],null],
+    ['Fun','Playing cards',[],null],
+    ['Fun','Snacks',['flight'],null],
+    ['Fun','Neck pillow',['flight'],null],
+    ['Fun','Beach towel',['beach'],null],
+    ['Gear','Day bag',[],null],
+    ['Gear','Reusable water bottle',['hiking','gym'],null],
+    ['Gear','Umbrella',[],null],
+    ['Gear','Laundry bag',[],null],
+    ['Gear','Ziplock bags (liquids)',['flight'],null],
+  ];
+  return {
+    v: 1,
+    categories: cats,
+    tags: ['beach','cold','flight','work','hiking','formal','international','gym'],
+    items: raw.map(([c, name, tags, qty]) => ({ id: uid(), name, cat: C[c], tags, qty })),
+    trips: []
+  };
+}
+
+function valid(d) {
+  return d && Array.isArray(d.categories) && Array.isArray(d.items) && Array.isArray(d.trips) && Array.isArray(d.tags);
+}
+function load() {
+  try { const d = JSON.parse(localStorage.getItem(KEY)); return valid(d) ? d : null; } catch { return null; }
+}
+let S = load() || seed();
+let ui = (() => { try { return JSON.parse(localStorage.getItem(UIKEY)) || {}; } catch { return {}; } })();
+ui.collapsed = ui.collapsed || {};
+ui.filter = ui.filter ?? null;
+
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Could not save — storage unavailable'); } }
+function saveUI() { try { localStorage.setItem(UIKEY, JSON.stringify(ui)); } catch {} }
+save();
+
+/* ================= helpers ================= */
+const catById = id => S.categories.find(c => c.id === id);
+const catName = id => catById(id)?.name || 'Other';
+const tripById = id => S.trips.find(t => t.id === id);
+const masterById = id => S.items.find(i => i.id === id);
+const matches = (m, tags) => !m.tags.length || m.tags.some(t => tags.includes(t));
+
+function computeQty(r, nights) {
+  if (!r || r.mode === 'none') return null;
+  if (r.mode === 'fixed') return Math.max(1, r.n || 1);
+  const per = Math.max(1, r.per || 1);
+  let q = Math.ceil((nights || 0) / per) + (r.add || 0);
+  if (r.max) q = Math.min(q, r.max);
+  return Math.max(1, q);
+}
+function qtyLabel(r) {
+  if (!r || r.mode === 'none') return '';
+  if (r.mode === 'fixed') return '×' + r.n;
+  let s = r.per === 1 ? '1 per night' : `1 per ${r.per} nights`;
+  if (r.add) s += ` +${r.add}`;
+  if (r.max) s += `, max ${r.max}`;
+  return s;
+}
+function prog(t) {
+  const total = t.items.length, done = t.items.filter(i => i.packed).length;
+  return { total, done, pct: total ? Math.round(done / total * 100) : 0 };
+}
+function fmtDate(s, opts) {
+  if (!s) return '';
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, opts || { month: 'short', day: 'numeric' });
+}
+function addDays(s, n) {
+  const [y, m, d] = s.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + n);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+function tripMeta(t) {
+  const parts = [];
+  if (t.start) parts.push(t.nights ? `${fmtDate(t.start)} – ${fmtDate(addDays(t.start, t.nights))}` : fmtDate(t.start));
+  parts.push(t.nights === 0 ? 'Day trip' : `${t.nights} night${t.nights === 1 ? '' : 's'}`);
+  return parts.join(' · ');
+}
+function buildItem(m, nights) {
+  return { id: uid(), src: m.id, name: m.name, cat: m.cat, qty: computeQty(m.qty, nights), packed: false };
+}
+function newFromMaster(t) {
+  const removed = t.removed || [];
+  return S.items.filter(m => matches(m, t.tags) && !t.items.some(i => i.src === m.id) && !removed.includes(m.id));
+}
+let toastTimer;
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+const catOptions = sel => S.categories.map(c => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
+const tagChips = (sel = []) => S.tags.map(t => `<button type="button" class="chip${sel.includes(t) ? ' on' : ''}" data-chip="${esc(t)}">${esc(t)}</button>`).join('');
+const readChips = root => [...root.querySelectorAll('.chip.on[data-chip]')].map(c => c.dataset.chip);
+
+/* ================= routing ================= */
+function route() {
+  const h = location.hash.replace(/^#\/?/, '');
+  const [view, id] = h.split('/');
+  const app = $('#app');
+  if (view === 'trip') {
+    const t = tripById(id);
+    if (!t) { location.hash = '#/'; return; }
+    app.innerHTML = viewTrip(t);
+  } else if (view === 'master') {
+    app.innerHTML = viewMaster();
+  } else if (view === 'backup') {
+    app.innerHTML = viewBackup();
+  } else {
+    app.innerHTML = viewHome();
+  }
+}
+function render() {
+  const y = window.scrollY;
+  route();
+  window.scrollTo(0, y);
+}
+window.addEventListener('hashchange', () => { closeSheet(); route(); window.scrollTo(0, 0); });
+
+/* ================= views ================= */
+function viewHome() {
+  const trips = [...S.trips].sort((a, b) => (b.created || 0) - (a.created || 0));
+  return `
+  <header class="bar"><h1>Packing</h1></header>
+  <button class="btn primary" data-act="newTrip">+ New trip</button>
+  ${trips.length ? `
+    <h2 class="sec">Trips</h2>
+    <div class="group">
+      ${trips.map(t => { const p = prog(t); return `
+        <a class="row" href="#/trip/${t.id}">
+          <div class="grow">
+            <div class="ttl">${esc(t.name)}</div>
+            <div class="sub">${esc(tripMeta(t))}${t.tags.length ? ' · ' + esc(t.tags.join(', ')) : ''}</div>
+            <div class="pbar"><i style="width:${p.pct}%"></i></div>
+          </div>
+          <div class="count">${p.done}/${p.total}</div>
+          <span class="chev">›</span>
+        </a>`; }).join('')}
+    </div>` : `<p class="empty">No trips yet. Create one to generate a packing list from your master list.</p>`}
+  <h2 class="sec">Setup</h2>
+  <div class="group">
+    <a class="row" href="#/master"><div class="grow">Master list</div><span class="muted">${S.items.length}</span><span class="chev">›</span></a>
+    <a class="row" href="#/backup"><div class="grow">Backup &amp; restore</div><span class="chev">›</span></a>
+  </div>`;
+}
+
+function groupItems(items) {
+  const ids = new Set(S.categories.map(c => c.id));
+  const groups = S.categories.map(c => ({ id: c.id, name: c.name, items: items.filter(i => i.cat === c.id) }));
+  const orphans = items.filter(i => !ids.has(i.cat));
+  if (orphans.length) groups.push({ id: '_other', name: 'Other', items: orphans });
+  return groups;
+}
+
+function viewTrip(t) {
+  const p = prog(t);
+  const col = ui.collapsed[t.id] || {};
+  const groups = groupItems(t.items).filter(g => g.items.length);
+  return `
+  <header class="bar">
+    <a class="side back" href="#/">‹ Trips</a>
+    <div class="title">${esc(t.name)}</div>
+    <button class="side r" data-act="tripMenu" aria-label="Trip options">⋯</button>
+  </header>
+  <div class="tripmeta">${esc(tripMeta(t))}</div>
+  <div class="tagline">${t.tags.length ? t.tags.map(x => `<span class="tag">${esc(x)}</span>`).join('') : '<span class="tag always">always items only</span>'}</div>
+  <div class="bigprog"><div class="pbar"><i style="width:${p.pct}%"></i></div><span class="count">${p.done}/${p.total}</span></div>
+  ${groups.map(g => {
+    const d = g.items.filter(i => i.packed).length, n = g.items.length;
+    const sorted = [...g.items.filter(i => !i.packed), ...g.items.filter(i => i.packed)];
+    return `
+    <section class="cat${col[g.id] ? ' collapsed' : ''}">
+      <button class="cathead" data-act="toggleCat" data-cat="${g.id}">
+        <span class="caret">▼</span><span class="grow">${esc(g.name)}</span>
+        <span class="catcount${d === n ? ' done' : ''}">${d === n ? '✓ ' : ''}${d}/${n}</span>
+      </button>
+      <div class="group">
+        ${sorted.map(i => `
+          <div class="item${i.packed ? ' packed' : ''}">
+            <button class="tap" data-act="togglePacked" data-id="${i.id}">
+              <span class="check"></span>
+              <span class="iname">${esc(i.name)}</span>
+              ${i.qty ? `<span class="qty">×${i.qty}</span>` : ''}
+            </button>
+            ${!i.src ? `<button class="mini" data-act="promote" data-id="${i.id}">+ Master</button>` : ''}
+            <button class="more" data-act="editTripItem" data-id="${i.id}" aria-label="Edit item">⋯</button>
+          </div>`).join('')}
+        ${g.id !== '_other' ? `<form class="addrow" data-submit="addTripItem" data-cat="${g.id}">
+          <input placeholder="Add to ${esc(g.name)}" enterkeyhint="done" autocomplete="off" autocapitalize="sentences">
+        </form>` : ''}
+      </div>
+    </section>`;
+  }).join('')}
+  ${!groups.length ? '<p class="empty">This trip has no items. Add one below or edit the trip’s tags.</p>' : ''}
+  <button class="btn mt" data-act="addTripItemSheet">+ Add item to another category</button>`;
+}
+
+function viewMaster() {
+  const f = ui.filter;
+  const visible = S.items.filter(m => f === null ? true : f === '_always' ? !m.tags.length : m.tags.includes(f));
+  const groups = groupItems(visible);
+  const filterChip = (val, label) => `<button class="chip${f === val ? ' on' : ''}" data-act="setFilter" data-val="${val === null ? '' : esc(val)}">${esc(label)}</button>`;
+  return `
+  <header class="bar">
+    <a class="side back" href="#/">‹ Trips</a>
+    <div class="title">Master list</div>
+    <div class="side"></div>
+  </header>
+  <div class="filter">
+    ${filterChip(null, 'All')}${filterChip('_always', 'Always')}${S.tags.map(t => filterChip(t, t)).join('')}
+  </div>
+  <p class="hint">Untagged items go on every trip. Tagged items join trips that share at least one tag.</p>
+  ${groups.filter(g => g.id !== '_other' || g.items.length).map(g => `
+    <section class="cat">
+      <div class="cathead"><span class="grow">${esc(g.name)}</span><span>${g.items.length}</span></div>
+      <div class="group">
+        ${g.items.map(m => `
+          <button class="mrow" data-act="editMaster" data-id="${m.id}">
+            <div class="grow">
+              <div>${esc(m.name)}</div>
+              <div class="mtags">
+                ${m.tags.length ? m.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('') : '<span class="tag always">always</span>'}
+                ${m.qty && m.qty.mode !== 'none' ? `<span class="tag always">${esc(qtyLabel(m.qty))}</span>` : ''}
+              </div>
+            </div>
+            <span class="chev">›</span>
+          </button>`).join('')}
+        ${g.id !== '_other' ? `<form class="addrow" data-submit="addMaster" data-cat="${g.id}">
+          <input placeholder="Add to ${esc(g.name)}${f && f !== '_always' ? ` (tagged ${esc(f)})` : ''}" enterkeyhint="done" autocomplete="off" autocapitalize="sentences">
+        </form>` : ''}
+      </div>
+    </section>`).join('')}
+  <h2 class="sec">Organize</h2>
+  <div class="group">
+    <button class="row" style="width:100%" data-act="editCats"><div class="grow">Edit categories</div><span class="muted">${S.categories.length}</span><span class="chev">›</span></button>
+    <button class="row" style="width:100%" data-act="editTags"><div class="grow">Edit tags</div><span class="muted">${S.tags.length}</span><span class="chev">›</span></button>
+  </div>`;
+}
+
+function viewBackup() {
+  return `
+  <header class="bar">
+    <a class="side back" href="#/">‹ Trips</a>
+    <div class="title">Backup &amp; restore</div>
+    <div class="side"></div>
+  </header>
+  <p class="hint">Data lives only in this browser. Clearing Safari website data deletes it. Export a backup now and then.</p>
+  <h2 class="sec">Export</h2>
+  <button class="btn" style="margin-top:0" data-act="exportFile">Save backup file</button>
+  <button class="btn" data-act="exportCopy">Copy backup to clipboard</button>
+  <h2 class="sec">Restore</h2>
+  <button class="btn" style="margin-top:0" data-act="importFile">Restore from file…</button>
+  <input type="file" id="importInput" accept="application/json,.json,.txt" hidden>
+  <label class="field"><span>Or paste backup text</span><textarea class="in" id="importText" placeholder='{"v":1,...}'></textarea></label>
+  <button class="btn" data-act="importPaste">Restore from pasted text</button>
+  <h2 class="sec">Danger zone</h2>
+  <button class="btn danger" style="margin-top:0" data-act="resetAll">Reset to starter list (deletes everything)</button>`;
+}
+
+/* ================= sheet ================= */
+let sheetActions = {}, sheetChange = null;
+function openSheet(title, html, actions = {}, onChange = null) {
+  $('#sheetTitle').textContent = title;
+  $('#sheetBody').innerHTML = html;
+  sheetActions = actions; sheetChange = onChange;
+  $('#sheetWrap').classList.add('open');
+  $('.sheet').scrollTop = 0;
+  if (onChange) onChange();
+}
+function closeSheet() {
+  $('#sheetWrap').classList.remove('open');
+  sheetActions = {}; sheetChange = null;
+}
+const sheetBody = $('#sheetBody');
+sheetBody.addEventListener('click', e => {
+  const chip = e.target.closest('.chip[data-chip]');
+  if (chip) { chip.classList.toggle('on'); sheetChange && sheetChange(); return; }
+  const step = e.target.closest('[data-step]');
+  if (step) {
+    const inp = sheetBody.querySelector(step.dataset.target);
+    inp.value = Math.max(0, (parseInt(inp.value, 10) || 0) + Number(step.dataset.step));
+    sheetChange && sheetChange(); return;
+  }
+  const a = e.target.closest('[data-sact]');
+  if (a && sheetActions[a.dataset.sact]) sheetActions[a.dataset.sact](a);
+});
+sheetBody.addEventListener('input', () => sheetChange && sheetChange());
+sheetBody.addEventListener('change', () => sheetChange && sheetChange());
+sheetBody.addEventListener('submit', e => {
+  e.preventDefault();
+  const fn = sheetActions.submit || sheetActions.save;
+  fn && fn();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+
+/* ---------- trip form (new / edit) ---------- */
+function tripSheet(t) {
+  const isNew = !t;
+  const d = t || { name: '', start: '', nights: 3, tags: [] };
+  openSheet(isNew ? 'New trip' : 'Edit trip', `
+    <form>
+      <label class="field"><span>Trip name</span><input class="in" id="tName" value="${esc(d.name)}" placeholder="e.g. Cancún – March" autocapitalize="words"></label>
+      <label class="field"><span>Departure date (optional)</span><input class="in" type="date" id="tStart" value="${esc(d.start)}"></label>
+      <div class="field"><span>Nights</span>
+        <div class="stepper">
+          <button type="button" data-step="-1" data-target="#tNights">−</button>
+          <input id="tNights" type="number" inputmode="numeric" min="0" value="${d.nights}">
+          <button type="button" data-step="1" data-target="#tNights">+</button>
+        </div>
+      </div>
+      <div class="field"><span>Tags — what kind of trip?</span><div class="chips">${tagChips(d.tags)}</div></div>
+      <div class="preview" id="tPreview"></div>
+      <button class="btn primary mt" type="button" data-sact="save">${isNew ? 'Create trip' : 'Save'}</button>
+    </form>`, {
+    save: () => {
+      const name = $('#tName').value.trim() || 'Untitled trip';
+      const start = $('#tStart').value;
+      const nights = Math.max(0, parseInt($('#tNights').value, 10) || 0);
+      const tags = readChips(sheetBody);
+      if (isNew) {
+        const trip = { id: uid(), name, start, nights, tags, removed: [], created: Date.now(), items: [] };
+        trip.items = S.items.filter(m => matches(m, tags)).map(m => buildItem(m, nights));
+        S.trips.push(trip); save(); closeSheet();
+        location.hash = '#/trip/' + trip.id;
+        return;
+      }
+      // edit existing
+      const nightsChanged = nights !== t.nights;
+      const toAdd = S.items.filter(m => matches(m, tags) && !t.items.some(i => i.src === m.id) && !(t.removed || []).includes(m.id));
+      const toRemove = t.items.filter(i => {
+        if (!i.src || i.packed) return false;
+        const m = masterById(i.src);
+        return m && !matches(m, tags);
+      });
+      if ((toAdd.length || toRemove.length) &&
+          !confirm(`Tag change will add ${toAdd.length} item${toAdd.length === 1 ? '' : 's'} and remove ${toRemove.length} unpacked item${toRemove.length === 1 ? '' : 's'}. Continue?`)) return;
+      Object.assign(t, { name, start, nights, tags });
+      t.items = t.items.filter(i => !toRemove.includes(i));
+      toAdd.forEach(m => t.items.push(buildItem(m, nights)));
+      if (nightsChanged) {
+        t.items.forEach(i => {
+          if (!i.src || i.qtyEdited) return;
+          const m = masterById(i.src);
+          if (m && m.qty && m.qty.mode === 'nights') i.qty = computeQty(m.qty, nights);
+        });
+      }
+      save(); closeSheet(); render();
+    }
+  }, () => {
+    const tags = readChips(sheetBody);
+    const n = S.items.filter(m => matches(m, tags)).length;
+    $('#tPreview').textContent = isNew
+      ? `${n} items from your master list will be included.`
+      : `${n} master items match these tags. Manual edits and trip-only items are kept.`;
+  });
+  if (isNew) setTimeout(() => $('#tName')?.focus(), 250);
+}
+
+/* ---------- master item form ---------- */
+function masterSheet(m, opts = {}) {
+  const isNew = !m || !m.id;
+  const d = Object.assign({ name: '', cat: S.categories[0]?.id, tags: [], qty: null }, m || {});
+  const q = d.qty || { mode: 'none' };
+  const mode = q.mode || 'none';
+  openSheet(isNew ? 'New master item' : 'Edit master item', `
+    <form>
+      <label class="field"><span>Item</span><input class="in" id="mName" value="${esc(d.name)}" autocapitalize="sentences"></label>
+      <label class="field"><span>Category</span><select class="in" id="mCat">${catOptions(d.cat)}</select></label>
+      <div class="field"><span>Tags</span><div class="chips">${tagChips(d.tags)}</div></div>
+      <div class="preview" id="mTagHint"></div>
+      <div class="field"><span>Quantity</span>
+        <div class="seg">
+          ${[['none','None'],['fixed','Fixed'],['nights','By nights']].map(([v, l]) =>
+            `<label><input type="radio" name="qm" value="${v}"${mode === v ? ' checked' : ''}><span>${l}</span></label>`).join('')}
+        </div>
+      </div>
+      <div id="qFixed" class="field"><input class="in" id="qN" type="number" inputmode="numeric" min="1" value="${q.n || 1}"></div>
+      <div id="qNights" class="field">
+        <div class="trio">
+          <label>1 per X nights<input class="in" id="qPer" type="number" inputmode="numeric" min="1" value="${q.per || 1}"></label>
+          <label>plus extra<input class="in" id="qAdd" type="number" inputmode="numeric" min="0" value="${q.add ?? 0}"></label>
+          <label>max (0 = none)<input class="in" id="qMax" type="number" inputmode="numeric" min="0" value="${q.max ?? 0}"></label>
+        </div>
+      </div>
+      <div class="preview" id="qPreview"></div>
+      <button class="btn primary mt" type="button" data-sact="save">Save</button>
+      ${!isNew ? '<button class="btn danger" type="button" data-sact="del">Delete from master list</button>' : ''}
+    </form>`, {
+    save: () => {
+      const name = $('#mName').value.trim();
+      if (!name) { $('#mName').focus(); return; }
+      const out = { name, cat: $('#mCat').value, tags: readChips(sheetBody), qty: readQty() };
+      if (isNew) {
+        const item = { id: uid(), ...out };
+        S.items.push(item); save(); closeSheet();
+        opts.onSaved && opts.onSaved(item);
+        toast('Saved to master list');
+      } else {
+        Object.assign(m, out); save(); closeSheet();
+      }
+      render();
+    },
+    del: () => {
+      if (!confirm(`Delete “${m.name}” from the master list? Existing trips keep their copy.`)) return;
+      S.items = S.items.filter(x => x !== m); save(); closeSheet(); render();
+    }
+  }, () => {
+    const md = sheetBody.querySelector('input[name=qm]:checked').value;
+    $('#qFixed').style.display = md === 'fixed' ? '' : 'none';
+    $('#qNights').style.display = md === 'nights' ? '' : 'none';
+    const r = readQty();
+    $('#qPreview').textContent = md === 'nights'
+      ? 'Nights → qty:  ' + [1, 3, 5, 7, 10].map(n => `${n} → ${computeQty(r, n)}`).join('  ·  ')
+      : '';
+    $('#mTagHint').textContent = readChips(sheetBody).length ? 'Joins trips with any of these tags.' : 'No tags: goes on every trip.';
+  });
+  function readQty() {
+    const md = sheetBody.querySelector('input[name=qm]:checked').value;
+    if (md === 'fixed') return { mode: 'fixed', n: Math.max(1, parseInt($('#qN').value, 10) || 1) };
+    if (md === 'nights') return {
+      mode: 'nights',
+      per: Math.max(1, parseInt($('#qPer').value, 10) || 1),
+      add: Math.max(0, parseInt($('#qAdd').value, 10) || 0),
+      max: Math.max(0, parseInt($('#qMax').value, 10) || 0)
+    };
+    return null;
+  }
+  if (isNew && !d.name) setTimeout(() => $('#mName')?.focus(), 250);
+}
+
+/* ---------- trip item form ---------- */
+function tripItemSheet(t, i) {
+  const m = i.src ? masterById(i.src) : null;
+  openSheet('Edit item', `
+    <form>
+      <label class="field"><span>Item</span><input class="in" id="iName" value="${esc(i.name)}"></label>
+      <label class="field"><span>Quantity (blank = none)</span><input class="in" id="iQty" type="number" inputmode="numeric" min="0" value="${i.qty ?? ''}"></label>
+      <label class="field"><span>Category</span><select class="in" id="iCat">${catOptions(i.cat)}</select></label>
+      <p class="hint">${m ? 'From your master list. Edits here only affect this trip.' : 'Trip-only item.'}</p>
+      <button class="btn primary mt" type="button" data-sact="save">Save</button>
+      ${!i.src ? '<button class="btn" type="button" data-sact="promote">Save to master list…</button>' : ''}
+      <button class="btn danger" type="button" data-sact="del">Remove from this trip</button>
+    </form>`, {
+    save: () => {
+      i.name = $('#iName').value.trim() || i.name;
+      const qv = $('#iQty').value.trim();
+      const newQty = qv === '' || qv === '0' ? null : Math.max(1, parseInt(qv, 10) || 1);
+      if (newQty !== i.qty) i.qtyEdited = true;
+      i.qty = newQty;
+      i.cat = $('#iCat').value;
+      save(); closeSheet(); render();
+    },
+    promote: () => promote(t, i),
+    del: () => {
+      if (i.src) { t.removed = t.removed || []; if (!t.removed.includes(i.src)) t.removed.push(i.src); }
+      t.items = t.items.filter(x => x !== i);
+      save(); closeSheet(); render();
+    }
+  });
+}
+
+function promote(t, i) {
+  masterSheet({ name: i.name, cat: i.cat, tags: [...t.tags], qty: i.qty ? { mode: 'fixed', n: i.qty } : null }, {
+    onSaved: item => { i.src = item.id; save(); }
+  });
+  $('#sheetTitle').textContent = 'Save to master list';
+}
+
+function addTripItemSheet(t) {
+  openSheet('Add item', `
+    <form>
+      <label class="field"><span>Item</span><input class="in" id="aName" autocapitalize="sentences"></label>
+      <label class="field"><span>Category</span><select class="in" id="aCat">${catOptions(S.categories[0]?.id)}</select></label>
+      <label class="field"><span>Quantity (optional)</span><input class="in" id="aQty" type="number" inputmode="numeric" min="0"></label>
+      <button class="btn primary mt" type="button" data-sact="save">Add to trip</button>
+    </form>`, {
+    save: () => {
+      const name = $('#aName').value.trim();
+      if (!name) { $('#aName').focus(); return; }
+      const qv = parseInt($('#aQty').value, 10);
+      t.items.push({ id: uid(), src: null, name, cat: $('#aCat').value, qty: qv > 0 ? qv : null, packed: false });
+      save(); closeSheet(); render();
+    }
+  });
+  setTimeout(() => $('#aName')?.focus(), 250);
+}
+
+/* ---------- trip menu ---------- */
+function tripMenu(t) {
+  const fresh = newFromMaster(t).length;
+  const removed = (t.removed || []).filter(id => masterById(id)).length;
+  openSheet(t.name, `
+    <div class="group menu">
+      <button class="row" data-sact="edit">Edit name, dates, nights &amp; tags</button>
+      <button class="row" data-sact="pull">Pull new items from master (${fresh})</button>
+      ${removed ? `<button class="row" data-sact="restore">Restore removed master items (${removed})</button>` : ''}
+      <button class="row" data-sact="expand">Expand all categories</button>
+      <button class="row" data-sact="collapse">Collapse all categories</button>
+    </div>
+    <div class="group menu mt">
+      <button class="row" data-sact="uncheck">Uncheck everything</button>
+      <button class="row" data-sact="dup">Duplicate as new trip</button>
+      <button class="row danger" data-sact="del">Delete trip</button>
+    </div>`, {
+    edit: () => tripSheet(t),
+    pull: () => {
+      const add = newFromMaster(t);
+      add.forEach(m => t.items.push(buildItem(m, t.nights)));
+      save(); closeSheet(); render(); toast(add.length ? `Added ${add.length} item${add.length === 1 ? '' : 's'}` : 'Already up to date');
+    },
+    restore: () => {
+      const ids = (t.removed || []).filter(id => masterById(id) && !t.items.some(i => i.src === id));
+      ids.forEach(id => t.items.push(buildItem(masterById(id), t.nights)));
+      t.removed = []; save(); closeSheet(); render(); toast(`Restored ${ids.length}`);
+    },
+    expand: () => { ui.collapsed[t.id] = {}; saveUI(); closeSheet(); render(); },
+    collapse: () => {
+      ui.collapsed[t.id] = Object.fromEntries([...S.categories.map(c => c.id), '_other'].map(id => [id, true]));
+      saveUI(); closeSheet(); render();
+    },
+    uncheck: () => {
+      if (!confirm('Uncheck every item on this trip?')) return;
+      t.items.forEach(i => i.packed = false); save(); closeSheet(); render();
+    },
+    dup: () => {
+      const copy = JSON.parse(JSON.stringify(t));
+      copy.id = uid(); copy.name = t.name + ' (copy)'; copy.created = Date.now(); copy.start = '';
+      copy.items.forEach(i => { i.id = uid(); i.packed = false; });
+      S.trips.push(copy); save(); closeSheet(); location.hash = '#/trip/' + copy.id;
+    },
+    del: () => {
+      if (!confirm(`Delete “${t.name}”? This cannot be undone.`)) return;
+      S.trips = S.trips.filter(x => x !== t); delete ui.collapsed[t.id]; save(); saveUI(); closeSheet(); location.hash = '#/';
+    }
+  });
+}
+
+/* ---------- category editor ---------- */
+function catsSheet() {
+  let work = S.categories.map(c => ({ id: c.id, name: c.name }));
+  const used = id => S.items.filter(i => i.cat === id).length;
+  const draw = () => {
+    sheetBody.innerHTML = `
+      <div class="group">
+        ${work.map((c, k) => `
+          <div class="editrow">
+            <input data-k="${k}" value="${esc(c.name)}" autocapitalize="words">
+            <button type="button" class="icon" data-sact="up" data-k="${k}"${k === 0 ? ' disabled' : ''} aria-label="Move up">↑</button>
+            <button type="button" class="icon" data-sact="down" data-k="${k}"${k === work.length - 1 ? ' disabled' : ''} aria-label="Move down">↓</button>
+            <button type="button" class="icon del" data-sact="del" data-k="${k}" aria-label="Delete">✕</button>
+          </div>`).join('')}
+      </div>
+      <div class="group mt"><form class="addrow"><input id="newCat" placeholder="New category" autocapitalize="words" enterkeyhint="done"></form></div>
+      <p class="hint">A category can only be deleted when no master items use it. Trip items in a deleted category show under “Other”.</p>
+      <button class="btn primary mt" type="button" data-sact="save">Save</button>`;
+  };
+  const sync = () => sheetBody.querySelectorAll('.editrow input').forEach(inp => { work[inp.dataset.k].name = inp.value; });
+  const addNew = () => {
+    const v = $('#newCat').value.trim(); if (!v) return;
+    sync(); work.push({ id: uid(), name: v }); draw(); $('#newCat').focus();
+  };
+  openSheet('Categories', '', {
+    up: b => { sync(); const k = +b.dataset.k; [work[k - 1], work[k]] = [work[k], work[k - 1]]; draw(); },
+    down: b => { sync(); const k = +b.dataset.k; [work[k + 1], work[k]] = [work[k], work[k + 1]]; draw(); },
+    del: b => {
+      sync(); const k = +b.dataset.k; const n = used(work[k].id);
+      if (n) { alert(`“${work[k].name}” has ${n} master item${n === 1 ? '' : 's'}. Move or delete them first.`); return; }
+      work.splice(k, 1); draw();
+    },
+    save: () => {
+      sync();
+      if ($('#newCat').value.trim()) work.push({ id: uid(), name: $('#newCat').value.trim() });
+      S.categories = work.filter(c => c.name.trim()).map(c => ({ id: c.id, name: c.name.trim() }));
+      save(); closeSheet(); render();
+    }
+  });
+  draw();
+  sheetActions.submit = addNew;
+}
+
+/* ---------- tag editor ---------- */
+function tagsSheet() {
+  let work = S.tags.map(t => ({ orig: t, name: t }));
+  const draw = () => {
+    sheetBody.innerHTML = `
+      <div class="group">
+        ${work.map((t, k) => `
+          <div class="editrow">
+            <input data-k="${k}" value="${esc(t.name)}" autocapitalize="none">
+            <span class="muted" style="font-size:13px">${t.orig ? S.items.filter(i => i.tags.includes(t.orig)).length : 0}</span>
+            <button type="button" class="icon del" data-sact="del" data-k="${k}" aria-label="Delete">✕</button>
+          </div>`).join('')}
+      </div>
+      <div class="group mt"><form class="addrow"><input id="newTag" placeholder="New tag (e.g. camping, kids)" autocapitalize="none" enterkeyhint="done"></form></div>
+      <p class="hint">Number = master items using the tag. Renaming updates items and trips.</p>
+      <button class="btn primary mt" type="button" data-sact="save">Save</button>`;
+  };
+  const sync = () => sheetBody.querySelectorAll('.editrow input').forEach(inp => { work[inp.dataset.k].name = inp.value; });
+  const addNew = () => {
+    const v = $('#newTag').value.trim().toLowerCase(); if (!v) return;
+    sync(); if (!work.some(t => t.name === v)) work.push({ orig: null, name: v }); draw(); $('#newTag').focus();
+  };
+  openSheet('Tags', '', {
+    del: b => {
+      sync(); const k = +b.dataset.k; const t = work[k];
+      if (t.orig) {
+        const solo = S.items.filter(i => i.tags.length === 1 && i.tags[0] === t.orig).length;
+        if (solo && !confirm(`${solo} item${solo === 1 ? '' : 's'} only use “${t.orig}”. Removing the tag makes ${solo === 1 ? 'it an Always item' : 'them Always items'} (packed on every trip). Continue?`)) return;
+      }
+      work.splice(k, 1); draw();
+    },
+    save: () => {
+      sync();
+      if ($('#newTag').value.trim()) { const v = $('#newTag').value.trim().toLowerCase(); if (!work.some(t => t.name === v)) work.push({ orig: null, name: v }); }
+      const map = {}; work.forEach(t => { if (t.orig) map[t.orig] = t.name.trim().toLowerCase() || t.orig; });
+      const fix = arr => [...new Set(arr.filter(x => x in map).map(x => map[x]))];
+      S.items.forEach(i => i.tags = fix(i.tags));
+      S.trips.forEach(t => t.tags = fix(t.tags));
+      S.tags = [...new Set(work.map(t => t.name.trim().toLowerCase()).filter(Boolean))];
+      if (ui.filter && ui.filter !== '_always') ui.filter = map[ui.filter] && S.tags.includes(map[ui.filter]) ? map[ui.filter] : null;
+      save(); saveUI(); closeSheet(); render();
+    }
+  });
+  draw();
+  sheetActions.submit = addNew;
+}
+
+/* ================= global actions ================= */
+const currentTrip = () => { const m = location.hash.match(/^#\/trip\/(.+)$/); return m ? tripById(m[1]) : null; };
+
+const actions = {
+  closeSheet,
+  newTrip: () => tripSheet(null),
+  tripMenu: () => { const t = currentTrip(); t && tripMenu(t); },
+  toggleCat: el => {
+    const t = currentTrip(); if (!t) return;
+    const c = ui.collapsed[t.id] = ui.collapsed[t.id] || {};
+    c[el.dataset.cat] = !c[el.dataset.cat]; saveUI(); render();
+  },
+  togglePacked: el => {
+    const t = currentTrip(); const i = t?.items.find(x => x.id === el.dataset.id); if (!i) return;
+    i.packed = !i.packed; save(); render();
+    if (navigator.vibrate) navigator.vibrate(8);
+  },
+  editTripItem: el => { const t = currentTrip(); const i = t?.items.find(x => x.id === el.dataset.id); i && tripItemSheet(t, i); },
+  promote: el => { const t = currentTrip(); const i = t?.items.find(x => x.id === el.dataset.id); i && promote(t, i); },
+  addTripItemSheet: () => { const t = currentTrip(); t && addTripItemSheet(t); },
+  setFilter: el => { ui.filter = el.dataset.val === '' ? null : el.dataset.val; saveUI(); render(); },
+  editMaster: el => { const m = masterById(el.dataset.id); m && masterSheet(m); },
+  editCats: catsSheet,
+  editTags: tagsSheet,
+  exportFile: () => {
+    const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `packing-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  },
+  exportCopy: async () => {
+    const txt = JSON.stringify(S);
+    try { await navigator.clipboard.writeText(txt); toast('Backup copied'); }
+    catch { $('#importText').value = txt; $('#importText').select(); toast('Copy blocked — text placed below, copy manually'); }
+  },
+  importFile: () => {
+    const inp = $('#importInput');
+    inp.onchange = () => {
+      const f = inp.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = () => restore(r.result);
+      r.readAsText(f);
+      inp.value = '';
+    };
+    inp.click();
+  },
+  importPaste: () => restore($('#importText').value),
+  resetAll: () => {
+    if (!confirm('Delete all trips and your master list, and reload the starter list?')) return;
+    if (!confirm('Really? Export a backup first if unsure.')) return;
+    S = seed(); ui = { collapsed: {}, filter: null }; save(); saveUI(); location.hash = '#/'; render(); toast('Reset');
+  }
+};
+
+function restore(text) {
+  let d;
+  try { d = JSON.parse(text); } catch { alert('That isn’t valid backup text.'); return; }
+  if (!valid(d)) { alert('That file doesn’t look like a packing list backup.'); return; }
+  if (!confirm(`Replace current data with backup (${d.items.length} master items, ${d.trips.length} trips)?`)) return;
+  S = d; save(); toast('Restored'); location.hash = '#/'; render();
+}
+
+document.addEventListener('click', e => {
+  if (e.target.closest('#sheetBody')) return; // sheet has its own handler
+  const el = e.target.closest('[data-act]');
+  if (el && actions[el.dataset.act]) { e.preventDefault(); actions[el.dataset.act](el); }
+});
+
+document.addEventListener('submit', e => {
+  const f = e.target.closest('form[data-submit]');
+  if (!f) return;
+  e.preventDefault();
+  const inp = f.querySelector('input');
+  const name = inp.value.trim();
+  if (!name) return;
+  const cat = f.dataset.cat;
+  if (f.dataset.submit === 'addTripItem') {
+    const t = currentTrip(); if (!t) return;
+    t.items.push({ id: uid(), src: null, name, cat, qty: null, packed: false });
+  } else if (f.dataset.submit === 'addMaster') {
+    const tags = ui.filter && ui.filter !== '_always' ? [ui.filter] : [];
+    S.items.push({ id: uid(), name, cat, tags, qty: null });
+  }
+  save(); render();
+  const again = document.querySelector(`form[data-submit="${f.dataset.submit}"][data-cat="${cat}"] input`);
+  if (again) again.focus();
+});
+
+route();
+</script>
+</body>
+</html>
