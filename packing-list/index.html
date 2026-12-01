@@ -199,11 +199,11 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 
 /* Built-in starter lists. To make a list permanent, edit it here and commit. */
 const STARTERS = {
-  men:   { label: 'Men’s list',   desc: 'Clothing, bathroom, health, electronics, documents, fun, gear' },
-  women: { label: 'Women’s list', desc: 'Same base plus women’s clothing & bathroom items and a Baby category' }
+  austin: { label: 'Austin’s list', desc: 'Clothing, bathroom, health, electronics, documents, fun, gear' },
+  marina: { label: 'Marina’s list', desc: 'Same base plus extra clothing & bathroom items and a Baby category' }
 };
-function seed(kind = 'men') {
-  const catNames = kind === 'women'
+function seed(kind = 'austin') {
+  const catNames = kind === 'marina'
     ? ['Clothing','Bathroom','Health','Baby','Electronics','Documents & Money','Fun','Gear']
     : ['Clothing','Bathroom','Health','Electronics','Documents & Money','Fun','Gear'];
   const cats = catNames.map(name => ({ id: uid(), name }));
@@ -269,7 +269,7 @@ function seed(kind = 'men') {
     ['Gear','Laundry bag',[],null],
     ['Gear','Ziplock bags (liquids)',['flight'],null],
   ];
-  if (kind === 'women') raw.push(
+  if (kind === 'marina') raw.push(
     ['Clothing','Bras',[],N(0.5,1,4)],
     ['Clothing','Leggings',[],F(2)],
     ['Clothing','Dresses / skirts',[],N(0.5,0,4)],
