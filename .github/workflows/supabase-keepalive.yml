@@ -1,0 +1,26 @@
+# Keeps the Packing List's free Supabase project from being paused for inactivity.
+# Supabase pauses free projects after ~7 days of low activity; one tiny request a day prevents that.
+# Calls public.ping(), which returns 1 and reads no user data. The key is the app's public
+# publishable key (already in packing-list/index.html); it can't read anyone's list.
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: "17 14 * * *"   # daily, 14:17 UTC
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Supabase
+        run: |
+          code=$(curl -s -o body.txt -w '%{http_code}' --retry 3 --retry-delay 10 \
+            -X POST "https://qdfjzdjzmxdqqmbfrkgm.supabase.co/rest/v1/rpc/ping" \
+            -H "apikey: sb_publishable_-lyI_LD8C_ltcdIHn9fSUg_eDDY8v9V" \
+            -H "Content-Type: application/json" -d '{}')
+          echo "HTTP $code: $(cat body.txt)"
+          test "$code" = "200"
