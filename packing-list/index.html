@@ -197,8 +197,16 @@ let _n = 0;
 const uid = () => Date.now().toString(36) + (_n++).toString(36) + Math.random().toString(36).slice(2, 6);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-function seed() {
-  const cats = ['Clothing','Bathroom','Health','Electronics','Documents & Money','Fun','Gear'].map(name => ({ id: uid(), name }));
+/* Built-in starter lists. To make a list permanent, edit it here and commit. */
+const STARTERS = {
+  men:   { label: 'Men’s list',   desc: 'Clothing, bathroom, health, electronics, documents, fun, gear' },
+  women: { label: 'Women’s list', desc: 'Same base plus women’s clothing & bathroom items and a Baby category' }
+};
+function seed(kind = 'men') {
+  const catNames = kind === 'women'
+    ? ['Clothing','Bathroom','Health','Baby','Electronics','Documents & Money','Fun','Gear']
+    : ['Clothing','Bathroom','Health','Electronics','Documents & Money','Fun','Gear'];
+  const cats = catNames.map(name => ({ id: uid(), name }));
   const C = Object.fromEntries(cats.map(c => [c.name, c.id]));
   const N = (rate, add, max) => ({ mode: 'nights', rate, add, max });
   const F = n => ({ mode: 'fixed', n });
@@ -261,6 +269,53 @@ function seed() {
     ['Gear','Laundry bag',[],null],
     ['Gear','Ziplock bags (liquids)',['flight'],null],
   ];
+  if (kind === 'women') raw.push(
+    ['Clothing','Bras',[],N(0.5,1,4)],
+    ['Clothing','Leggings',[],F(2)],
+    ['Clothing','Dresses / skirts',[],N(0.5,0,4)],
+    ['Clothing','Flats',[],null],
+    ['Clothing','Swimsuit cover-up',['beach'],null],
+    ['Clothing','Heels',['formal'],null],
+    ['Bathroom','Makeup bag',[],null],
+    ['Bathroom','Makeup remover',[],null],
+    ['Bathroom','Skincare / moisturizer',[],null],
+    ['Bathroom','Hair ties & clips',[],null],
+    ['Bathroom','Hair dryer / straightener',[],null],
+    ['Bathroom','Feminine products',[],null],
+    ['Gear','Purse / tote',[],null],
+    ['Baby','Diaper bag',[],null],
+    ['Baby','Diapers',[],N(6,6,0)],
+    ['Baby','Wipes (packs)',[],N(0.25,1,4)],
+    ['Baby','Diaper cream',[],null],
+    ['Baby','Changing pad',[],null],
+    ['Baby','Disposable diaper bags',[],null],
+    ['Baby','Baby outfits',[],N(2,1,0)],
+    ['Baby','Baby sleepers',[],N(1,1,0)],
+    ['Baby','Baby socks',[],N(1,1,8)],
+    ['Baby','Burp cloths',[],F(4)],
+    ['Baby','Bibs',[],N(1,2,8)],
+    ['Baby','Bottles',[],F(4)],
+    ['Baby','Formula / milk supplies',[],null],
+    ['Baby','Breast pump & parts',[],null],
+    ['Baby','Bottle brush & soap',[],null],
+    ['Baby','Baby food & spoons',[],null],
+    ['Baby','Pacifiers',[],F(2)],
+    ['Baby','Swaddles / sleep sack',[],F(2)],
+    ['Baby','Baby blanket',[],F(1)],
+    ['Baby','Toys & teethers',[],null],
+    ['Baby','Baby wash & lotion',[],null],
+    ['Baby','Baby thermometer & meds',[],null],
+    ['Baby','Baby carrier',[],null],
+    ['Baby','Stroller',[],null],
+    ['Baby','Car seat',[],null],
+    ['Baby','Travel crib',[],null],
+    ['Baby','White noise machine',[],null],
+    ['Baby','Baby monitor',[],null],
+    ['Baby','Baby sunscreen',['beach'],null],
+    ['Baby','Baby sun hat',['beach'],null],
+    ['Baby','Swim diapers',['beach'],N(1,2,0)],
+    ['Baby','Snowsuit',['cold'],null],
+  );
   return {
     v: 1,
     categories: cats,
@@ -268,6 +323,26 @@ function seed() {
     items: raw.map(([c, name, tags, qty]) => ({ id: uid(), name, cat: C[c], tags, qty })),
     trips: []
   };
+}
+
+/* Add a starter list's categories, tags and items that are missing (matched by name,
+   case-insensitive). Nothing existing is changed or removed. */
+function mergeStarter(kind) {
+  const st = seed(kind), low = x => x.trim().toLowerCase();
+  let cats = 0, items = 0;
+  const catMap = {};
+  st.categories.forEach(c => {
+    let ex = S.categories.find(x => low(x.name) === low(c.name));
+    if (!ex) { ex = { id: uid(), name: c.name }; S.categories.push(ex); cats++; }
+    catMap[c.id] = ex.id;
+  });
+  st.tags.forEach(t => { if (!S.tags.includes(t)) S.tags.push(t); });
+  st.items.forEach(m => {
+    const cat = catMap[m.cat];
+    if (S.items.some(x => x.cat === cat && low(x.name) === low(m.name))) return;
+    S.items.push({ ...m, id: uid(), cat }); items++;
+  });
+  return { cats, items };
 }
 
 function valid(d) {
@@ -284,14 +359,14 @@ function migrate(d) {
 function load() {
   try { const d = JSON.parse(localStorage.getItem(KEY)); return valid(d) ? migrate(d) : null; } catch { return null; }
 }
-let S = load() || seed();
+let S = load();   // null on first run → welcome screen asks which starter list
 let ui = (() => { try { return JSON.parse(localStorage.getItem(UIKEY)) || {}; } catch { return {}; } })();
 ui.collapsed = ui.collapsed || {};
 ui.filter = ui.filter ?? null;
 
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Could not save — storage unavailable'); } }
 function saveUI() { try { localStorage.setItem(UIKEY, JSON.stringify(ui)); } catch {} }
-save();
+if (S) save();
 
 /* ================= helpers ================= */
 const catById = id => S.categories.find(c => c.id === id);
@@ -404,6 +479,7 @@ function route() {
   const h = location.hash.replace(/^#\/?/, '');
   const [view, id] = h.split('/');
   const app = $('#app');
+  if (!S) { app.innerHTML = viewWelcome(); return; }
   if (view === 'trip') {
     const t = tripById(id);
     if (!t) { location.hash = '#/'; return; }
@@ -543,6 +619,20 @@ function viewMaster() {
   </div>`;
 }
 
+const starterButtons = act => Object.entries(STARTERS).map(([k, s]) => `
+  <button class="row" style="width:100%" data-${act}="${k}">
+    <div class="grow"><div class="ttl">${esc(s.label)}</div><div class="sub">${esc(s.desc)}</div></div>
+    <span class="chev">›</span>
+  </button>`).join('');
+
+function viewWelcome() {
+  return `
+  <header class="bar"><h1>Packing</h1></header>
+  <p class="hint" style="margin-top:8px">Pick a starter list. You can edit everything afterwards: items, categories, tags and quantities.</p>
+  <h2 class="sec">Start from</h2>
+  <div class="group">${starterButtons('act="pickStarter" data-kind')}</div>`;
+}
+
 function viewBackup() {
   return `
   <header class="bar">
@@ -559,8 +649,11 @@ function viewBackup() {
   <input type="file" id="importInput" accept="application/json,.json,.txt" hidden>
   <label class="field"><span>Or paste backup text</span><textarea class="in" id="importText" placeholder='{"v":1,...}'></textarea></label>
   <button class="btn" data-act="importPaste">Restore from pasted text</button>
+  <h2 class="sec">Starter lists</h2>
+  <button class="btn" style="margin-top:0" data-act="mergeStarterSheet">Add missing items from a starter list…</button>
+  <p class="hint">Adds categories, tags and items you don’t already have. Nothing is deleted or changed.</p>
   <h2 class="sec">Danger zone</h2>
-  <button class="btn danger" style="margin-top:0" data-act="resetAll">Reset to starter list (deletes everything)</button>`;
+  <button class="btn danger" style="margin-top:0" data-act="resetAll">Start over from a starter list… (deletes everything)</button>`;
 }
 
 /* ================= sheet ================= */
@@ -998,10 +1091,29 @@ const actions = {
     inp.click();
   },
   importPaste: () => restore($('#importText').value),
-  resetAll: async () => {
-    if (!(await ask('Delete all trips and your master list, and reload the starter list?', { ok: 'Reset', danger: true }))) return;
-    if (!(await ask('Really? Export a backup first if unsure.', { ok: 'Erase everything', danger: true }))) return;
-    S = seed(); ui = { collapsed: {}, filter: null }; save(); saveUI(); location.hash = '#/'; render(); toast('Reset');
+  pickStarter: el => {
+    S = seed(el.dataset.kind); save(); location.hash = '#/'; render();
+    toast(`${STARTERS[el.dataset.kind].label} loaded`);
+  },
+  mergeStarterSheet: () => {
+    openSheet('Add from starter', `<div class="group menu">${starterButtons('sact="merge" data-kind')}</div>`, {
+      merge: b => {
+        const k = b.dataset.kind, r = mergeStarter(k);
+        save(); closeSheet(); render();
+        toast(r.items || r.cats ? `Added ${r.items} item${r.items === 1 ? '' : 's'}${r.cats ? `, ${r.cats} categor${r.cats === 1 ? 'y' : 'ies'}` : ''}` : 'Nothing new to add');
+      }
+    });
+  },
+  resetAll: () => {
+    openSheet('Start over', `
+      <p class="hint" style="margin-top:0">Deletes all trips, items, categories and tags, then loads the starter list you pick.</p>
+      <div class="group menu mt">${starterButtons('sact="reset" data-kind')}</div>`, {
+      reset: async b => {
+        const k = b.dataset.kind;
+        if (!(await ask(`Delete everything and load the ${STARTERS[k].label}? Export a backup first if unsure.`, { ok: 'Erase everything', danger: true }))) return;
+        S = seed(k); ui = { collapsed: {}, filter: null }; save(); saveUI(); closeSheet(); location.hash = '#/'; render(); toast('Reset');
+      }
+    });
   }
 };
 
