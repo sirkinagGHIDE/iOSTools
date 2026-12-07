@@ -1,12 +1,13 @@
 # Keeps the Packing List's free Supabase project from being paused for inactivity.
-# Supabase pauses free projects after ~7 days of low activity; one tiny request a day prevents that.
-# Calls public.ping(), which returns 1 and reads no user data. The key is the app's public
+# Supabase pauses free projects after ~7 days of low activity. A once-a-day read-only ping was not
+# enough (warning email 2026-12-07), so this pings every 6 hours and each ping is a real write:
+# public.ping() bumps a heartbeat timestamp in public.keepalive. It touches no user data. The key is the app's public
 # publishable key (already in packing-list/index.html); it can't read anyone's list.
 name: Supabase keep-alive
 
 on:
   schedule:
-    - cron: "17 14 * * *"   # daily, 14:17 UTC
+    - cron: "17 */6 * * *"   # every 6 hours, at :17
   workflow_dispatch: {}
 
 permissions: {}
