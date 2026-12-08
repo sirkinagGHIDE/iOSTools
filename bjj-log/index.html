@@ -139,6 +139,30 @@
   .signin input { margin-bottom: 12px; }
   .signin p { font-size: 21px; }
   .err { color: var(--danger); min-height: 22px; margin: 6px 0; font-size: 19px; }
+
+  /* ---- stage b: repeat last, tap-to-pick, type editor ---- */
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .repeat { flex: none; min-height: 44px; padding: 0 12px; background: #04263a; border: 2px solid var(--cyan); color: #fff;
+    font-size: 20px; box-shadow: 3px 3px 0 #000, 0 0 12px rgba(0,240,255,.5); text-shadow: 0 0 6px var(--cyan);
+    transition: transform .05s, box-shadow .05s; }
+  .repeat:active { transform: translate(3px, 3px); box-shadow: none; }
+  .labrow { display: flex; justify-content: space-between; align-items: flex-end; }
+  .edit-link { color: var(--yellow); font-size: 18px; text-decoration: none; padding: 10px 0 4px 16px; text-transform: uppercase; }
+  .sel { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .sel:empty { display: none; }
+  .tag { display: inline-flex; align-items: center; gap: 2px; min-height: 42px; padding: 0 0 0 10px; background: #2a0a3a;
+    border: 2px solid var(--pink); color: #fff; font-size: 21px; box-shadow: 2px 2px 0 #000; }
+  .tag button { background: none; border: 0; color: var(--pink); font-size: 24px; min-width: 38px; min-height: 38px; }
+  .sugg { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .sugg:empty { display: none; }
+  .sugg .chip { min-height: 42px; font-size: 20px; padding: 0 10px; }
+  .sugg .chip.new { border-style: dashed; color: var(--yellow); }
+  .typerow { display: grid; grid-template-columns: 1fr 48px 48px 48px; gap: 8px; margin-bottom: 10px; }
+  .typerow .plain { padding: 0; min-height: 48px; font-size: 20px; }
+  .typerow .plain.del { color: var(--danger); }
+  .typerow .plain:disabled { opacity: .3; box-shadow: none; }
+  .addrow { display: grid; grid-template-columns: 1fr 112px; gap: 8px; margin-top: 4px; }
+  .addrow .plain { color: var(--cyan); }
 </style>
 </head>
 <body>
@@ -162,9 +186,11 @@ const SB_URL = 'https://qdfjzdjzmxdqqmbfrkgm.supabase.co';
 const SB_KEY = 'sb_publishable_-lyI_LD8C_ltcdIHn9fSUg_eDDY8v9V';   // public key; grants nothing on its own
 const DEFAULT_TYPES = ['Gi', 'No-Gi', 'Open Mat', 'Private', 'Competition', 'Drilling', 'Teaching'];
 const MAX_MIN = 600;
+const LIST_FIELDS = ['positions', 'techniques', 'people'];
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = s => String(s ?? '').trim().replace(/\s+/g, ' ');
 
 /* ---------- state ---------- */
 let sb = null, user = null;
@@ -174,6 +200,7 @@ let dataState = 'idle';            // idle | loading | ready | error
 let isOwner = null;                // null = not checked yet; false = signed in with an account that can't use BJJ Log
 let draft = null;                  // the new-session form (kept if you switch tabs)
 let edit = null;                   // the edit form
+let typesEdit = null;              // the session-type editor: [{ orig, name }]
 let busy = false;
 
 /* ---------- dates ---------- */
@@ -182,6 +209,7 @@ function today() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 function parseDay(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
+const fmtDay = s => parseDay(s).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 
 /* ---------- form model ---------- */
 const lastAttire = () => sessions[0]?.attire || 'gi';
@@ -192,26 +220,30 @@ function attireFor(type, current) {
 }
 function blankForm() {
   return { id: null, date: today(), session_type: '', attire: lastAttire(), total_min: 60, sparring_min: 0,
-    rounds: '', gym: '', people: '', positions: '', techniques: '',
+    rounds: '', gym: '', people: [], positions: [], techniques: [],
     notes_worked: '', notes_failed: '', notes_todo: '', more: false };
 }
 function formFromRow(r) {
-  const f = { id: r.id, date: r.date, session_type: r.session_type, attire: r.attire,
+  return { id: r.id, date: r.date, session_type: r.session_type, attire: r.attire,
     total_min: r.total_min, sparring_min: r.sparring_min, rounds: r.rounds ?? '', gym: r.gym || '',
-    people: (r.people || []).join(', '), positions: (r.positions || []).join(', '), techniques: (r.techniques || []).join(', '),
-    notes_worked: r.notes_worked || '', notes_failed: r.notes_failed || '', notes_todo: r.notes_todo || '' };
-  f.more = !!(f.rounds !== '' || f.gym || f.people || f.positions || f.techniques || f.notes_worked || f.notes_failed || f.notes_todo);
-  return f;
+    people: [...(r.people || [])], positions: [...(r.positions || [])], techniques: [...(r.techniques || [])],
+    notes_worked: r.notes_worked || '', notes_failed: r.notes_failed || '', notes_todo: r.notes_todo || '', more: false };
 }
-/* "Closed guard, armbar,  armbar" -> ["Closed guard", "armbar"] (duplicates ignoring capitals removed) */
-function toList(s) {
-  const seen = new Set(), out = [];
-  for (const part of String(s).split(',')) {
-    const v = part.trim().replace(/\s+/g, ' ');
-    if (v && !seen.has(v.toLowerCase())) { seen.add(v.toLowerCase()); out.push(v); }
-  }
-  return out;
+/* "Repeat last": everything from your most recent session except the date and the notes. */
+function repeatLast() {
+  const s = sessions[0];
+  if (!s) return;
+  draft = { ...blankForm(), session_type: s.session_type, attire: s.attire,
+    total_min: s.total_min, sparring_min: s.sparring_min, rounds: s.rounds ?? '', gym: s.gym || '',
+    people: [...(s.people || [])], positions: [...(s.positions || [])], techniques: [...(s.techniques || [])] };
+  render();
+  toast(`Copied from ${fmtDay(s.date)}`);
 }
+function filledCount(f) {
+  return LIST_FIELDS.filter(k => f[k].length).length + (f.gym ? 1 : 0) + (String(f.rounds).trim() !== '' ? 1 : 0)
+    + ['notes_worked', 'notes_failed', 'notes_todo'].filter(k => norm(f[k])).length;
+}
+const moreLabel = f => f.more ? 'Less ▴' : `More ▾${filledCount(f) ? ` · ${filledCount(f)} filled` : ''}`;
 const clean = s => { const v = String(s ?? '').trim(); return v === '' ? null : v; };
 
 /* Sparring is part of the total and can never exceed it.
@@ -229,16 +261,89 @@ function setSparring(f, v) {
   if (f.sparring_min > f.total_min) f.total_min = f.sparring_min;
 }
 
+/* ---------- tap-to-pick from past entries ---------- */
+/* Every value you've used for a field, with how often. Sessions are newest first,
+   so the spelling kept is the one you used most recently. */
+function known(field) {
+  const map = new Map();
+  for (const s of sessions) {
+    const vals = field === 'gym' ? (s.gym ? [s.gym] : []) : (s[field] || []);
+    for (const v of vals) {
+      const k = v.toLowerCase(), e = map.get(k);
+      if (e) e.count++; else map.set(k, { name: v, count: 1, last: s.date });
+    }
+  }
+  return [...map.values()];
+}
+const selected = (f, field) => field === 'gym' ? (f.gym ? [f.gym] : []) : f[field];
+const has = (list, v) => list.some(x => x.toLowerCase() === v.toLowerCase());
+
+/* No typing: your 8 most-used values. Typing: everything that contains what you typed. */
+function suggestions(f, field, q) {
+  const chosen = selected(f, field);
+  const all = known(field).filter(e => !has(chosen, e.name));
+  q = norm(q).toLowerCase();
+  if (!q) return all.sort((a, b) => b.count - a.count || (a.last < b.last ? 1 : -1)).slice(0, 8).map(e => e.name);
+  const starts = e => e.name.toLowerCase().startsWith(q) ? 1 : 0;
+  return all.filter(e => e.name.toLowerCase().includes(q))
+    .sort((a, b) => starts(b) - starts(a) || b.count - a.count).slice(0, 12).map(e => e.name);
+}
+/* Add a value, reusing your existing spelling if you've used it before ("armbar" -> "Armbar"). */
+function addValue(f, field, raw) {
+  const v = norm(raw);
+  if (!v) return;
+  const match = known(field).find(e => e.name.toLowerCase() === v.toLowerCase());
+  const name = match ? match.name : v;
+  if (field === 'gym') { f.gym = name; return; }
+  if (!has(f[field], name)) f[field].push(name);
+}
+function removeValue(f, field, v) {
+  if (field === 'gym') f.gym = '';
+  else f[field] = f[field].filter(x => x !== v);
+}
+function selHTML(f, field) {
+  return selected(f, field).map(v =>
+    `<span class="tag">${esc(v)}<button type="button" data-act="unpick" data-field="${field}" data-v="${esc(v)}" aria-label="Remove ${esc(v)}">×</button></span>`).join('');
+}
+function suggHTML(f, field, q) {
+  const items = suggestions(f, field, q).map(v =>
+    `<button type="button" class="chip" data-act="pick" data-field="${field}" data-v="${esc(v)}">${esc(v)}</button>`);
+  const typed = norm(q);
+  if (typed && !known(field).some(e => e.name.toLowerCase() === typed.toLowerCase()) && !has(selected(f, field), typed))
+    items.push(`<button type="button" class="chip new" data-act="pick" data-field="${field}" data-v="${esc(typed)}">+ Add “${esc(typed)}”</button>`);
+  return items.join('');
+}
+function picker(f, field, label, ph) {
+  return `<label class="lab" for="p_${field}">${label}</label>
+    <div class="sel" id="sel_${field}">${selHTML(f, field)}</div>
+    <input type="text" id="p_${field}" class="pin" data-field="${field}" placeholder="${esc(ph)}"
+      autocomplete="off" autocapitalize="words" enterkeyhint="done">
+    <div class="sugg" id="sugg_${field}">${suggHTML(f, field, '')}</div>`;
+}
+function refreshPicker(f, field) {
+  const input = $('#p_' + field);
+  $('#sel_' + field).innerHTML = selHTML(f, field);
+  $('#sugg_' + field).innerHTML = suggHTML(f, field, input ? input.value : '');
+  const m = $('[data-act=more]'); if (m) m.textContent = moreLabel(f);
+}
+/* Anything typed but not yet added counts when you save. */
+function flushPickers(f) {
+  document.querySelectorAll('.pin').forEach(inp => {
+    if (norm(inp.value)) { inp.value.split(',').forEach(v => addValue(f, inp.dataset.field, v)); inp.value = ''; }
+  });
+}
+
 /* ---------- routing ---------- */
 function route() {
   const h = location.hash || '#/log';
   const m = h.match(/^#\/edit\/([0-9a-f-]+)$/);
   if (m) return { name: 'edit', id: m[1] };
   if (h === '#/history') return { name: 'history' };
+  if (h === '#/types') return { name: 'types' };
   return { name: 'log' };
 }
 const go = h => { if (location.hash === h) render(); else location.hash = h; };
-const currentForm = () => route().name === 'edit' ? edit : draft;
+const currentForm = () => { const n = route().name; return n === 'edit' ? edit : n === 'log' ? draft : null; };
 
 /* ---------- toast ---------- */
 let toastTimer = null;
@@ -305,6 +410,7 @@ function putLocal(row) {
 async function saveForm() {
   const f = currentForm();
   if (!f || busy) return;
+  flushPickers(f);
   if (!f.session_type) return toast('Pick a session type');
   if (!f.date) return toast('Pick a date');
   let rounds = null;
@@ -315,7 +421,7 @@ async function saveForm() {
   const row = {
     date: f.date, session_type: f.session_type, attire: f.attire,
     total_min: f.total_min, sparring_min: f.sparring_min, rounds,
-    gym: clean(f.gym), people: toList(f.people), positions: toList(f.positions), techniques: toList(f.techniques),
+    gym: clean(f.gym), people: f.people, positions: f.positions, techniques: f.techniques,
     notes_worked: clean(f.notes_worked), notes_failed: clean(f.notes_failed), notes_todo: clean(f.notes_todo)
   };
   busy = true; setSaveLabel();
@@ -355,6 +461,47 @@ async function undoDelete(id) {
   toast('Session restored');
 }
 
+/* Session types. Renaming one also renames it on past sessions; removing one leaves past sessions alone. */
+async function saveTypes() {
+  if (busy || !typesEdit) return;
+  const pending = norm($('#newType')?.value);
+  if (pending) addType(pending);
+  const names = typesEdit.map(t => norm(t.name));
+  if (!names.length) return toast('Keep at least one type');
+  if (names.some(n => !n)) return toast('One of the types has no name');
+  if (new Set(names.map(n => n.toLowerCase())).size !== names.length) return toast('Two types have the same name');
+  const renames = typesEdit.filter(t => t.orig && norm(t.name) !== t.orig).map(t => ({ from: t.orig, to: norm(t.name) }));
+  const origs = typesEdit.filter(t => t.orig).map(t => t.orig.toLowerCase());
+  if (renames.some(r => r.to.toLowerCase() !== r.from.toLowerCase() && origs.includes(r.to.toLowerCase())))
+    return toast('That name is already a type. Rename one at a time.');
+  busy = true; setSaveLabel();
+  try {
+    const { error } = await sb.from('bjj_settings').upsert({ user_id: user.id, session_types: names });
+    if (error) throw error;
+    for (const r of renames) {
+      const res = await sb.from('bjj_sessions').update({ session_type: r.to }).eq('session_type', r.from);
+      if (res.error) throw res.error;
+      sessions.forEach(s => { if (s.session_type === r.from) s.session_type = r.to; });
+      for (const f of [draft, edit]) if (f && f.session_type === r.from) f.session_type = r.to;
+    }
+    types = names;
+    typesEdit = null;
+    busy = false;
+    toast(renames.length ? `Types saved · ${renames.length} renamed on past sessions` : 'Types saved');
+    go('#/log');
+  } catch (e) {
+    busy = false; setSaveLabel();
+    toast(errMsg(e));
+  }
+}
+function addType(name) {
+  name = norm(name);
+  if (!name) return false;
+  if (typesEdit.some(t => norm(t.name).toLowerCase() === name.toLowerCase())) { toast('That type already exists'); return false; }
+  typesEdit.push({ orig: null, name });
+  return true;
+}
+
 /* ---------- views ---------- */
 function viewSignIn() {
   return `
@@ -378,20 +525,24 @@ function viewWrongAccount() {
 }
 
 function viewForm(f, isEdit) {
-  const typeChips = types.map(t =>
+  // a past session may use a type you've since removed from the list: still show it
+  const typeList = f.session_type && !types.includes(f.session_type) ? [...types, f.session_type] : types;
+  const typeChips = typeList.map(t =>
     `<button type="button" class="chip${f.session_type === t ? ' on' : ''}" data-act="type" data-v="${esc(t)}">${esc(t)}</button>`).join('');
-  const field = (name, label, ph = '') =>
-    `<label class="lab" for="f_${name}">${label}</label><input type="text" id="f_${name}" name="${name}" value="${esc(f[name])}" placeholder="${esc(ph)}" autocomplete="off">`;
   const area = (name, label) =>
     `<label class="lab" for="f_${name}">${label}</label><textarea id="f_${name}" name="${name}">${esc(f[name])}</textarea>`;
+  const canRepeat = !isEdit && dataState === 'ready' && sessions.length > 0;
   return `
   ${isEdit ? `<a class="back" href="#/history">‹ History</a>` : ''}
-  <h1>${isEdit ? 'Edit session' : 'Log session'}</h1>
+  <div class="head">
+    <h1>${isEdit ? 'Edit session' : 'Log session'}</h1>
+    ${canRepeat ? `<button type="button" class="repeat" data-act="repeat">↻ Repeat last</button>` : ''}
+  </div>
   <form id="form" autocomplete="off" onsubmit="return false">
     <label class="lab" for="f_date">Date</label>
     <input type="date" id="f_date" name="date" value="${esc(f.date)}">
 
-    <span class="lab">Type</span>
+    <div class="labrow"><span class="lab">Type</span><a class="edit-link" href="#/types">Edit</a></div>
     <div class="chips">${typeChips}</div>
 
     <span class="lab">Gi / No-Gi</span>
@@ -415,14 +566,12 @@ function viewForm(f, isEdit) {
     </div>
     <div class="drill" id="drill">Drilling / other: ${f.total_min - f.sparring_min} min</div>
 
-    <button type="button" class="more" data-act="more">${f.more ? 'Less ▴' : 'More ▾'}</button>
+    <button type="button" class="more" data-act="more">${moreLabel(f)}</button>
     <div id="moreBox" ${f.more ? '' : 'hidden'}>
-      ${field('positions', 'Positions', 'e.g. Closed guard, Side control')}
-      ${field('techniques', 'Techniques', 'e.g. Armbar, Scissor sweep')}
-      <div class="hint">Separate with commas.</div>
-      ${field('people', 'Partners / instructors', 'e.g. Sam, Alex')}
-      <div class="hint">Separate with commas.</div>
-      ${field('gym', 'Gym')}
+      ${picker(f, 'positions', 'Positions', 'Search or add a position')}
+      ${picker(f, 'techniques', 'Techniques', 'Search or add a technique')}
+      ${picker(f, 'people', 'Partners / instructors', 'Search or add a name')}
+      ${picker(f, 'gym', 'Gym', 'Search or add a gym')}
       <label class="lab" for="f_rounds">Rounds sparred</label>
       <input type="number" inputmode="numeric" id="f_rounds" name="rounds" value="${esc(f.rounds)}" min="0">
       ${area('notes_worked', 'What worked')}
@@ -434,6 +583,29 @@ function viewForm(f, isEdit) {
   </form>
   <div class="savebar"><div class="inner">
     <button type="button" class="primary" id="saveBtn" data-act="save">${isEdit ? 'Save changes' : 'Save session'}</button>
+  </div></div>`;
+}
+
+function viewTypes() {
+  if (!typesEdit) typesEdit = types.map(t => ({ orig: t, name: t }));
+  const rows = typesEdit.map((t, i) => `
+    <div class="typerow">
+      <input type="text" data-ti="${i}" value="${esc(t.name)}" aria-label="Type name" autocomplete="off">
+      <button type="button" class="plain" data-act="tup" data-i="${i}" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>▲</button>
+      <button type="button" class="plain" data-act="tdown" data-i="${i}" aria-label="Move down" ${i === typesEdit.length - 1 ? 'disabled' : ''}>▼</button>
+      <button type="button" class="plain del" data-act="tdel" data-i="${i}" aria-label="Remove">✕</button>
+    </div>`).join('');
+  return `
+  <a class="back" href="#/log" data-act="tcancel">‹ Log</a>
+  <h1>Session types</h1>
+  <p class="hint">Renaming a type also renames it on your past sessions. Removing a type hides it from the list; past sessions keep it.</p>
+  <div style="margin-top:14px">${rows}</div>
+  <div class="addrow">
+    <input type="text" id="newType" placeholder="New type" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+    <button type="button" class="plain" data-act="tadd">+ Add</button>
+  </div>
+  <div class="savebar"><div class="inner">
+    <button type="button" class="primary" id="saveBtn" data-act="tsave">Save types</button>
   </div></div>`;
 }
 
@@ -472,7 +644,8 @@ function viewHistory() {
 function setSaveLabel() {
   const b = $('#saveBtn'); if (!b) return;
   b.disabled = busy;
-  b.textContent = busy ? 'Saving…' : (route().name === 'edit' ? 'Save changes' : 'Save session');
+  const n = route().name;
+  b.textContent = busy ? 'Saving…' : n === 'edit' ? 'Save changes' : n === 'types' ? 'Save types' : 'Save session';
 }
 function refreshNumbers(f) {
   const t = $('#f_total'), s = $('#f_spar'), d = $('#drill');
@@ -488,9 +661,15 @@ function render() {
   if (isOwner === false) { tabs.hidden = true; app.innerHTML = viewWrongAccount(); return; }
   tabs.hidden = false;
   const r = route();
-  tabs.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.tab === (r.name === 'edit' ? 'history' : r.name)));
+  const tab = r.name === 'edit' ? 'history' : r.name === 'types' ? 'log' : r.name;
+  tabs.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
 
   if (r.name === 'history') { app.innerHTML = viewHistory(); return; }
+  if (r.name === 'types') {
+    if (dataState !== 'ready') { app.innerHTML = `<p class="empty">Loading…</p>`; return; }
+    app.innerHTML = viewTypes();
+    return;
+  }
   if (r.name === 'edit') {
     if (dataState !== 'ready') { app.innerHTML = `<p class="empty">Loading…</p>`; return; }
     const row = sessions.find(s => s.id === r.id);
@@ -526,20 +705,66 @@ document.addEventListener('click', e => {
     case 'more':
       f.more = !f.more;
       $('#moreBox').hidden = !f.more;
-      b.textContent = f.more ? 'Less ▴' : 'More ▾';
+      b.textContent = moreLabel(f);
       break;
+    case 'repeat': repeatLast(); break;
+    case 'pick': {
+      const field = b.dataset.field;
+      addValue(f, field, b.dataset.v);
+      $('#p_' + field).value = '';
+      refreshPicker(f, field);
+      break;
+    }
+    case 'unpick': removeValue(f, b.dataset.field, b.dataset.v); refreshPicker(f, b.dataset.field); break;
     case 'save': saveForm(); break;
     case 'delete': deleteSession(f.id); break;
     case 'retry': loadData().then(render); render(); break;
     case 'signout': sb.auth.signOut(); break;
+    /* session-type editor */
+    case 'tup': case 'tdown': {
+      const i = +b.dataset.i, j = act === 'tup' ? i - 1 : i + 1;
+      if (j < 0 || j >= typesEdit.length) break;
+      [typesEdit[i], typesEdit[j]] = [typesEdit[j], typesEdit[i]];
+      render();
+      break;
+    }
+    case 'tdel': typesEdit.splice(+b.dataset.i, 1); render(); break;
+    case 'tadd': if (addType($('#newType').value)) render(); break;
+    case 'tsave': saveTypes(); break;
+    case 'tcancel': typesEdit = null; break;     // leaving without saving discards changes
   }
 });
 
-/* typing in text fields updates the form without redrawing */
 document.addEventListener('input', e => {
-  const el = e.target, f = currentForm();
+  const el = e.target;
+  if (el.dataset.ti != null && typesEdit) { typesEdit[+el.dataset.ti].name = el.value; return; }
+  const f = currentForm();
   if (!f || !el.closest('#form')) return;
+  if (el.classList.contains('pin')) {
+    const field = el.dataset.field;
+    if (el.value.includes(',')) {            // a comma finishes an entry
+      const parts = el.value.split(',');
+      el.value = parts.pop();
+      parts.forEach(v => addValue(f, field, v));
+    }
+    refreshPicker(f, field);
+    return;
+  }
   if (el.name && el.name in f) f[el.name] = el.value;
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const el = e.target;
+  if (el.classList?.contains('pin')) {
+    e.preventDefault();
+    const f = currentForm(); if (!f) return;
+    addValue(f, el.dataset.field, el.value);
+    el.value = '';
+    refreshPicker(f, el.dataset.field);
+  } else if (el.id === 'newType') {
+    e.preventDefault();
+    if (addType(el.value)) { render(); $('#newType')?.focus(); }
+  }
 });
 /* typed minutes apply when you leave the box (so typing "9" on the way to "90" doesn't jump sparring around) */
 document.addEventListener('change', e => {
@@ -558,7 +783,7 @@ document.addEventListener('submit', async e => {
   if (error) err.textContent = /invalid/i.test(error.message) ? 'Wrong email or password.' : errMsg(error);
 });
 
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => { if (route().name !== 'types') typesEdit = null; render(); });
 
 /* when you come back to the app, pick up changes made on another device */
 document.addEventListener('visibilitychange', async () => {
@@ -579,7 +804,7 @@ document.addEventListener('visibilitychange', async () => {
     const was = user?.id;
     user = session?.user || null;
     if (user && user.id !== was) { render(); await loadData(); draft = null; render(); }
-    if (!user && was) { sessions = []; draft = null; edit = null; dataState = 'idle'; isOwner = null; render(); }
+    if (!user && was) { sessions = []; draft = null; edit = null; typesEdit = null; dataState = 'idle'; isOwner = null; render(); }
   });
   render();
   if (user) { await loadData(); render(); }
