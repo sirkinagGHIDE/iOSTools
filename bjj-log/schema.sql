@@ -57,7 +57,7 @@ create table public.bjj_promotions (
 -- Your settings: currently just the editable list of session types.
 create table public.bjj_settings (
   user_id       uuid primary key default auth.uid() references auth.users(id) on delete cascade,
-  session_types text[] not null default array['Gi','No-Gi','Open Mat','Private','Competition','Drilling only'],
+  session_types text[] not null default array['Gi','No-Gi','Open Mat','Private','Competition','Drilling','Teaching'],
   updated_at    timestamptz not null default now()
 );
 
