@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>BJJ Log</title>
+<style>
+  :root {
+    --bg: #0f1115; --card: #181b22; --line: #2a2f3a; --text: #e8e9ec; --dim: #8b91a0;
+    --accent: #3b82f6; --accent-dim: #1e3a6b; --danger: #ef4444;
+    --tabs-h: 56px; --save-h: 72px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  button, input, textarea { font: inherit; color: inherit; }
+  #app { max-width: 520px; margin: 0 auto;
+    padding: 12px 16px calc(var(--tabs-h) + var(--save-h) + 24px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 20px; margin: 2px 0 4px; }
+  h2 { font-size: 14px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; margin: 20px 0 8px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .top .dim { color: var(--dim); font-size: 14px; }
+  .back { color: var(--accent); text-decoration: none; padding: 10px 0; display: inline-block; }
+  .lab { display: block; color: var(--dim); font-size: 13px; margin: 12px 0 6px; }
+
+  input[type=date], input[type=text], input[type=number], textarea {
+    width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 14px; min-height: 48px; font-size: 16px; }
+  textarea { min-height: 80px; resize: vertical; }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    min-height: 46px; padding: 0 14px; font-size: 16px; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .seg button { min-height: 50px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); font-size: 17px; }
+  .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+  .step { display: grid; grid-template-columns: 76px 1fr 76px; gap: 8px; align-items: stretch; }
+  .step button { min-height: 54px; border-radius: 12px; background: var(--card); border: 1px solid var(--line);
+    font-size: 18px; font-weight: 600; }
+  .step button:active, .chip:active, .seg button:active { transform: scale(.97); }
+  .numwrap { position: relative; }
+  .numwrap input { text-align: center; font-size: 24px; font-weight: 700; height: 54px; padding: 0 44px 0 12px;
+    -moz-appearance: textfield; }
+  .numwrap input::-webkit-outer-spin-button, .numwrap input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .numwrap span { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--dim); font-size: 14px; pointer-events: none; }
+  .drill { color: var(--dim); font-size: 13px; margin-top: 6px; text-align: center; }
+
+  .more { width: 100%; margin-top: 16px; min-height: 52px; border-radius: 12px; background: transparent;
+    border: 1px dashed var(--line); color: var(--dim); }
+  .hint { color: var(--dim); font-size: 13px; margin-top: 6px; }
+
+  .savebar { position: fixed; left: 0; right: 0; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom));
+    padding: 8px 16px; background: linear-gradient(transparent, var(--bg) 25%); }
+  .savebar .inner { max-width: 520px; margin: 0 auto; }
+  .primary { width: 100%; min-height: 56px; border: 0; border-radius: 14px; background: var(--accent); color: #fff;
+    font-size: 18px; font-weight: 700; }
+  .primary:disabled { opacity: .6; }
+  .danger { width: 100%; min-height: 52px; margin-top: 28px; border-radius: 12px; background: transparent;
+    border: 1px solid var(--danger); color: var(--danger); font-size: 16px; }
+  .plain { background: transparent; border: 1px solid var(--line); border-radius: 12px; min-height: 48px; padding: 0 16px; color: var(--dim); }
+
+  .row { display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; text-decoration: none; color: inherit;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 8px; min-height: 64px; }
+  .row .d { text-align: center; color: var(--dim); font-size: 12px; line-height: 1.1; }
+  .row .d b { display: block; color: var(--text); font-size: 20px; }
+  .row .t { font-weight: 600; }
+  .row .t .badge { font-weight: 400; color: var(--dim); }
+  .row small { display: block; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62vw; }
+  .row .m { text-align: right; font-size: 14px; }
+  .row .m small { max-width: none; }
+  .empty { color: var(--dim); text-align: center; padding: 40px 0; }
+
+  nav#tabs { position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--tabs-h) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom); background: #0b0d11; border-top: 1px solid var(--line);
+    display: grid; grid-template-columns: 1fr 1fr; }
+  nav#tabs a { display: flex; align-items: center; justify-content: center; color: var(--dim); text-decoration: none; font-weight: 600; }
+  nav#tabs a.on { color: var(--accent); }
+  nav#tabs[hidden] { display: none; }
+
+  #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabs-h) + var(--save-h) + 16px + env(safe-area-inset-bottom));
+    background: #262a33; border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; display: none;
+    align-items: center; gap: 16px; max-width: calc(100% - 32px); box-shadow: 0 8px 24px rgba(0,0,0,.4); z-index: 10; }
+  #toast.show { display: flex; }
+  #toast button { background: transparent; border: 0; color: var(--accent); font-weight: 700; font-size: 16px; padding: 8px 4px; }
+
+  .signin { max-width: 360px; margin: 15vh auto 0; }
+  .signin input { margin-bottom: 10px; }
+  .err { color: var(--danger); min-height: 22px; margin: 6px 0; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<nav id="tabs" hidden>
+  <a href="#/log" data-tab="log">Log</a>
+  <a href="#/history" data-tab="history">History</a>
+</nav>
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
+<script>
+/* =====================================================================
+   BJJ Log — personal training log.
+   Data lives in Supabase (tables bjj_*). Only the owner account in
+   bjj_owner can read or write them. This page keeps nothing important
+   in the browser: every save goes straight to the database.
+   ===================================================================== */
+
+const SB_URL = 'https://qdfjzdjzmxdqqmbfrkgm.supabase.co';
+const SB_KEY = 'sb_publishable_-lyI_LD8C_ltcdIHn9fSUg_eDDY8v9V';   // public key; grants nothing on its own
+const DEFAULT_TYPES = ['Gi', 'No-Gi', 'Open Mat', 'Private', 'Competition', 'Drilling only'];
+const MAX_MIN = 600;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------- state ---------- */
+let sb = null, user = null;
+let sessions = [];                 // all non-deleted sessions, newest first
+let types = DEFAULT_TYPES.slice();
+let dataState = 'idle';            // idle | loading | ready | error
+let draft = null;                  // the new-session form (kept if you switch tabs)
+let edit = null;                   // the edit form
+let busy = false;
+
+/* ---------- dates ---------- */
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function parseDay(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
+
+/* ---------- form model ---------- */
+const lastAttire = () => sessions[0]?.attire || 'gi';
+function attireFor(type, current) {
+  if (type === 'Gi') return 'gi';
+  if (type === 'No-Gi') return 'nogi';
+  return current;
+}
+function blankForm() {
+  return { id: null, date: today(), session_type: '', attire: lastAttire(), total_min: 60, sparring_min: 0,
+    rounds: '', gym: '', people: '', positions: '', techniques: '',
+    notes_worked: '', notes_failed: '', notes_todo: '', more: false };
+}
+function formFromRow(r) {
+  const f = { id: r.id, date: r.date, session_type: r.session_type, attire: r.attire,
+    total_min: r.total_min, sparring_min: r.sparring_min, rounds: r.rounds ?? '', gym: r.gym || '',
+    people: (r.people || []).join(', '), positions: (r.positions || []).join(', '), techniques: (r.techniques || []).join(', '),
+    notes_worked: r.notes_worked || '', notes_failed: r.notes_failed || '', notes_todo: r.notes_todo || '' };
+  f.more = !!(f.rounds !== '' || f.gym || f.people || f.positions || f.techniques || f.notes_worked || f.notes_failed || f.notes_todo);
+  return f;
+}
+/* "Closed guard, armbar,  armbar" -> ["Closed guard", "armbar"] (duplicates ignoring capitals removed) */
+function toList(s) {
+  const seen = new Set(), out = [];
+  for (const part of String(s).split(',')) {
+    const v = part.trim().replace(/\s+/g, ' ');
+    if (v && !seen.has(v.toLowerCase())) { seen.add(v.toLowerCase()); out.push(v); }
+  }
+  return out;
+}
+const clean = s => { const v = String(s ?? '').trim(); return v === '' ? null : v; };
+
+/* Sparring is part of the total and can never exceed it.
+   Whichever number changes, the other moves to keep that true. */
+function setTotal(f, v) {
+  v = Math.round(Number(v));
+  if (!Number.isFinite(v)) return;
+  f.total_min = Math.min(MAX_MIN, Math.max(1, v));
+  if (f.sparring_min > f.total_min) f.sparring_min = f.total_min;
+}
+function setSparring(f, v) {
+  v = Math.round(Number(v));
+  if (!Number.isFinite(v)) return;
+  f.sparring_min = Math.min(MAX_MIN, Math.max(0, v));
+  if (f.sparring_min > f.total_min) f.total_min = f.sparring_min;
+}
+
+/* ---------- routing ---------- */
+function route() {
+  const h = location.hash || '#/log';
+  const m = h.match(/^#\/edit\/([0-9a-f-]+)$/);
+  if (m) return { name: 'edit', id: m[1] };
+  if (h === '#/history') return { name: 'history' };
+  return { name: 'log' };
+}
+const go = h => { if (location.hash === h) render(); else location.hash = h; };
+const currentForm = () => route().name === 'edit' ? edit : draft;
+
+/* ---------- toast ---------- */
+let toastTimer = null;
+function toast(msg, action) {
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(msg)}</span>` + (action ? `<button type="button">${esc(action.label)}</button>` : '');
+  if (action) t.querySelector('button').onclick = () => { hideToast(); action.fn(); };
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, action ? 8000 : 2500);
+}
+function hideToast() { $('#toast').classList.remove('show'); }
+
+function errMsg(e) {
+  const m = String((e && (e.message || e.code)) || e || '');
+  if (/row-level security|permission denied|42501/i.test(m)) return 'This account isn’t allowed to use BJJ Log.';
+  if (/fetch|network|Failed to/i.test(m)) return 'Can’t reach the server. Nothing was saved — try again.';
+  if (/sparring_within_total/i.test(m)) return 'Sparring time can’t be longer than total time.';
+  return 'Something went wrong: ' + m;
+}
+
+/* ---------- data ---------- */
+async function fetchAllSessions() {
+  const out = [], step = 1000;               // Supabase returns at most 1000 rows per request
+  for (let from = 0; ; from += step) {
+    const { data, error } = await sb.from('bjj_sessions').select('*')
+      .is('deleted_at', null)
+      .order('date', { ascending: false }).order('created_at', { ascending: false })
+      .range(from, from + step - 1);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < step) break;
+  }
+  return out;
+}
+async function loadData() {
+  dataState = 'loading';
+  try {
+    const [rows, settings] = await Promise.all([
+      fetchAllSessions(),
+      sb.from('bjj_settings').select('session_types').maybeSingle()
+    ]);
+    sessions = rows;
+    if (settings.data?.session_types?.length) types = settings.data.session_types;
+    dataState = 'ready';
+  } catch (e) {
+    dataState = 'error';
+    console.error(e);
+  }
+}
+function sortSessions() {
+  sessions.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (a.created_at < b.created_at ? 1 : -1));
+}
+function putLocal(row) {
+  const i = sessions.findIndex(s => s.id === row.id);
+  if (i >= 0) sessions[i] = row; else sessions.push(row);
+  sortSessions();
+}
+
+async function saveForm() {
+  const f = currentForm();
+  if (!f || busy) return;
+  if (!f.session_type) return toast('Pick a session type');
+  if (!f.date) return toast('Pick a date');
+  let rounds = null;
+  if (String(f.rounds).trim() !== '') {
+    rounds = Math.round(Number(f.rounds));
+    if (!Number.isFinite(rounds) || rounds < 0) return toast('Rounds must be a number');
+  }
+  const row = {
+    date: f.date, session_type: f.session_type, attire: f.attire,
+    total_min: f.total_min, sparring_min: f.sparring_min, rounds,
+    gym: clean(f.gym), people: toList(f.people), positions: toList(f.positions), techniques: toList(f.techniques),
+    notes_worked: clean(f.notes_worked), notes_failed: clean(f.notes_failed), notes_todo: clean(f.notes_todo)
+  };
+  busy = true; setSaveLabel();
+  try {
+    const q = f.id
+      ? sb.from('bjj_sessions').update(row).eq('id', f.id).select().single()
+      : sb.from('bjj_sessions').insert(row).select().single();
+    const { data, error } = await q;
+    if (error) throw error;
+    putLocal(data);
+    if (f.id) edit = null; else draft = null;
+    busy = false;
+    toast(f.id ? 'Changes saved' : 'Session saved');
+    go('#/history');
+  } catch (e) {
+    busy = false; setSaveLabel();
+    toast(errMsg(e));
+  }
+}
+
+async function deleteSession(id) {
+  if (busy) return;
+  busy = true;
+  const { error } = await sb.from('bjj_sessions').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+  busy = false;
+  if (error) return toast(errMsg(error));
+  sessions = sessions.filter(s => s.id !== id);
+  edit = null;
+  go('#/history');
+  toast('Session deleted', { label: 'Undo', fn: () => undoDelete(id) });
+}
+async function undoDelete(id) {
+  const { data, error } = await sb.from('bjj_sessions').update({ deleted_at: null }).eq('id', id).select().single();
+  if (error) return toast(errMsg(error));
+  putLocal(data);
+  render();
+  toast('Session restored');
+}
+
+/* ---------- views ---------- */
+function viewSignIn() {
+  return `
+  <form class="signin" id="signin">
+    <h1>BJJ Log</h1>
+    <input type="email" name="email" placeholder="Email" autocomplete="username" required>
+    <input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
+    <div class="err" id="signinErr"></div>
+    <button class="primary" type="submit">Sign in</button>
+  </form>`;
+}
+
+function viewForm(f, isEdit) {
+  const typeChips = types.map(t =>
+    `<button type="button" class="chip${f.session_type === t ? ' on' : ''}" data-act="type" data-v="${esc(t)}">${esc(t)}</button>`).join('');
+  const field = (name, label, ph = '') =>
+    `<label class="lab" for="f_${name}">${label}</label><input type="text" id="f_${name}" name="${name}" value="${esc(f[name])}" placeholder="${esc(ph)}" autocomplete="off">`;
+  const area = (name, label) =>
+    `<label class="lab" for="f_${name}">${label}</label><textarea id="f_${name}" name="${name}">${esc(f[name])}</textarea>`;
+  return `
+  ${isEdit ? `<a class="back" href="#/history">‹ History</a>` : ''}
+  <h1>${isEdit ? 'Edit session' : 'Log session'}</h1>
+  <form id="form" autocomplete="off" onsubmit="return false">
+    <label class="lab" for="f_date">Date</label>
+    <input type="date" id="f_date" name="date" value="${esc(f.date)}">
+
+    <span class="lab">Type</span>
+    <div class="chips">${typeChips}</div>
+
+    <span class="lab">Gi / No-Gi</span>
+    <div class="seg">
+      <button type="button" data-act="attire" data-v="gi" class="${f.attire === 'gi' ? 'on' : ''}">Gi</button>
+      <button type="button" data-act="attire" data-v="nogi" class="${f.attire === 'nogi' ? 'on' : ''}">No-Gi</button>
+    </div>
+
+    <span class="lab">Total time</span>
+    <div class="step">
+      <button type="button" data-act="tot-">−15</button>
+      <div class="numwrap"><input type="number" inputmode="numeric" id="f_total" value="${f.total_min}" aria-label="Total minutes"><span>min</span></div>
+      <button type="button" data-act="tot+">+15</button>
+    </div>
+
+    <span class="lab">Sparring time</span>
+    <div class="step">
+      <button type="button" data-act="spar-">−15</button>
+      <div class="numwrap"><input type="number" inputmode="numeric" id="f_spar" value="${f.sparring_min}" aria-label="Sparring minutes"><span>min</span></div>
+      <button type="button" data-act="spar+">+15</button>
+    </div>
+    <div class="drill" id="drill">Drilling / other: ${f.total_min - f.sparring_min} min</div>
+
+    <button type="button" class="more" data-act="more">${f.more ? 'Less ▴' : 'More ▾'}</button>
+    <div id="moreBox" ${f.more ? '' : 'hidden'}>
+      ${field('positions', 'Positions', 'e.g. Closed guard, Side control')}
+      ${field('techniques', 'Techniques', 'e.g. Armbar, Scissor sweep')}
+      <div class="hint">Separate with commas.</div>
+      ${field('people', 'Partners / instructors', 'e.g. Sam, Alex')}
+      <div class="hint">Separate with commas.</div>
+      ${field('gym', 'Gym')}
+      <label class="lab" for="f_rounds">Rounds sparred</label>
+      <input type="number" inputmode="numeric" id="f_rounds" name="rounds" value="${esc(f.rounds)}" min="0">
+      ${area('notes_worked', 'What worked')}
+      ${area('notes_failed', 'What failed')}
+      ${area('notes_todo', 'To work on')}
+    </div>
+
+    ${isEdit ? `<button type="button" class="danger" data-act="delete">Delete session</button>` : ''}
+  </form>
+  <div class="savebar"><div class="inner">
+    <button type="button" class="primary" id="saveBtn" data-act="save">${isEdit ? 'Save changes' : 'Save session'}</button>
+  </div></div>`;
+}
+
+function minutesLabel(n) { return `${n} min`; }
+
+function viewHistory() {
+  if (dataState === 'loading' || dataState === 'idle') return `<h1>History</h1><p class="empty">Loading…</p>`;
+  if (dataState === 'error') return `<h1>History</h1><p class="empty">Couldn’t load your sessions.</p>
+    <button class="plain" data-act="retry" type="button" style="width:100%">Try again</button>`;
+  let html = `<div class="top"><h1>History</h1><span class="dim">${sessions.length} session${sessions.length === 1 ? '' : 's'}</span></div>`;
+  if (!sessions.length) html += `<p class="empty">No sessions yet. Log one from the Log tab.</p>`;
+  let month = '';
+  for (const s of sessions) {
+    const d = parseDay(s.date);
+    const m = d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    if (m !== month) { month = m; html += `<h2>${esc(m)}</h2>`; }
+    const tags = [...(s.positions || []), ...(s.techniques || [])].join(', ');
+    const sub = tags || (s.people || []).join(', ') || s.gym || '';
+    html += `
+    <a class="row" href="#/edit/${s.id}">
+      <div class="d">${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))}<b>${d.getDate()}</b></div>
+      <div><div class="t">${esc(s.session_type)} <span class="badge">· ${s.attire === 'gi' ? 'Gi' : 'No-Gi'}</span></div>
+        ${sub ? `<small>${esc(sub)}</small>` : ''}</div>
+      <div class="m">${minutesLabel(s.total_min)}${s.sparring_min ? `<small>${s.sparring_min} sparring</small>` : ''}</div>
+    </a>`;
+  }
+  html += `<div style="margin-top:32px;text-align:center"><button class="plain" type="button" data-act="signout">Sign out</button></div>`;
+  return html;
+}
+
+/* ---------- render ---------- */
+function setSaveLabel() {
+  const b = $('#saveBtn'); if (!b) return;
+  b.disabled = busy;
+  b.textContent = busy ? 'Saving…' : (route().name === 'edit' ? 'Save changes' : 'Save session');
+}
+function refreshNumbers(f) {
+  const t = $('#f_total'), s = $('#f_spar'), d = $('#drill');
+  if (t && document.activeElement !== t) t.value = f.total_min;
+  if (s && document.activeElement !== s) s.value = f.sparring_min;
+  if (d) d.textContent = `Drilling / other: ${f.total_min - f.sparring_min} min`;
+}
+
+function render() {
+  const app = $('#app'), tabs = $('#tabs');
+  if (!sb) { tabs.hidden = true; app.innerHTML = `<p class="empty">Can’t load the app — check your connection and reload.</p>`; return; }
+  if (!user) { tabs.hidden = true; app.innerHTML = viewSignIn(); return; }
+  tabs.hidden = false;
+  const r = route();
+  tabs.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.tab === (r.name === 'edit' ? 'history' : r.name)));
+
+  if (r.name === 'history') { app.innerHTML = viewHistory(); return; }
+  if (r.name === 'edit') {
+    if (dataState !== 'ready') { app.innerHTML = `<p class="empty">Loading…</p>`; return; }
+    const row = sessions.find(s => s.id === r.id);
+    if (!row) { app.innerHTML = `<a class="back" href="#/history">‹ History</a><p class="empty">That session no longer exists.</p>`; return; }
+    if (!edit || edit.id !== r.id) edit = formFromRow(row);
+    app.innerHTML = viewForm(edit, true);
+    return;
+  }
+  if (!draft) draft = blankForm();
+  app.innerHTML = viewForm(draft, false);
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const act = b.dataset.act, f = currentForm();
+  switch (act) {
+    case 'type':
+      f.session_type = b.dataset.v;
+      f.attire = attireFor(f.session_type, f.attire);
+      document.querySelectorAll('[data-act=type]').forEach(x => x.classList.toggle('on', x.dataset.v === f.session_type));
+      document.querySelectorAll('[data-act=attire]').forEach(x => x.classList.toggle('on', x.dataset.v === f.attire));
+      break;
+    case 'attire':
+      f.attire = b.dataset.v;
+      document.querySelectorAll('[data-act=attire]').forEach(x => x.classList.toggle('on', x.dataset.v === f.attire));
+      break;
+    case 'tot-':  if (f.total_min - 15 >= 1) setTotal(f, Math.max(Math.min(f.total_min, 15), f.total_min - 15)); refreshNumbers(f); break;
+    case 'tot+':  setTotal(f, f.total_min + 15); refreshNumbers(f); break;
+    case 'spar-': setSparring(f, Math.max(0, f.sparring_min - 15)); refreshNumbers(f); break;
+    case 'spar+': setSparring(f, f.sparring_min + 15); refreshNumbers(f); break;
+    case 'more':
+      f.more = !f.more;
+      $('#moreBox').hidden = !f.more;
+      b.textContent = f.more ? 'Less ▴' : 'More ▾';
+      break;
+    case 'save': saveForm(); break;
+    case 'delete': deleteSession(f.id); break;
+    case 'retry': loadData().then(render); render(); break;
+    case 'signout': sb.auth.signOut(); break;
+  }
+});
+
+/* typing in text fields updates the form without redrawing */
+document.addEventListener('input', e => {
+  const el = e.target, f = currentForm();
+  if (!f || !el.closest('#form')) return;
+  if (el.name && el.name in f) f[el.name] = el.value;
+});
+/* typed minutes apply when you leave the box (so typing "9" on the way to "90" doesn't jump sparring around) */
+document.addEventListener('change', e => {
+  const f = currentForm(); if (!f) return;
+  if (e.target.id === 'f_total') { setTotal(f, e.target.value); e.target.value = f.total_min; refreshNumbers(f); }
+  if (e.target.id === 'f_spar')  { setSparring(f, e.target.value); e.target.value = f.sparring_min; refreshNumbers(f); }
+});
+
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'signin') return;
+  e.preventDefault();
+  const fd = new FormData(e.target), err = $('#signinErr'), btn = e.target.querySelector('button');
+  btn.disabled = true; err.textContent = '';
+  const { error } = await sb.auth.signInWithPassword({ email: fd.get('email'), password: fd.get('password') });
+  btn.disabled = false;
+  if (error) err.textContent = /invalid/i.test(error.message) ? 'Wrong email or password.' : errMsg(error);
+});
+
+window.addEventListener('hashchange', render);
+
+/* when you come back to the app, pick up changes made on another device */
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !user || busy) return;
+  await loadData();
+  if (route().name === 'history') render();
+});
+
+/* ---------- start ---------- */
+(async function start() {
+  if (!window.supabase) return render();
+  sb = window.supabase.createClient(SB_URL, SB_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: 'bjjLog.auth' }
+  });
+  const { data } = await sb.auth.getSession();
+  user = data.session?.user || null;
+  sb.auth.onAuthStateChange(async (event, session) => {
+    const was = user?.id;
+    user = session?.user || null;
+    if (user && user.id !== was) { render(); await loadData(); draft = null; render(); }
+    if (!user && was) { sessions = []; draft = null; edit = null; dataState = 'idle'; render(); }
+  });
+  render();
+  if (user) { await loadData(); render(); }
+})();
+</script>
+</body>
+</html>
