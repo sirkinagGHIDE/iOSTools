@@ -1,18 +1,112 @@
 <!DOCTYPE html>
-<html>
-<head><title>iOS Tools</title></head>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0f1115">
+<title>iOS Tools</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #1a1d24;
+    --card-press: #252a33;
+    --text: #f2f3f5;
+    --muted: #9aa1ad;
+    --gap: 7px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding:
+      calc(env(safe-area-inset-top) + 12px)
+      calc(env(safe-area-inset-right) + 16px)
+      calc(env(safe-area-inset-bottom) + 16px)
+      calc(env(safe-area-inset-left) + 16px);
+  }
+  h1 {
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    margin: 2px 4px 10px;
+  }
+  /* The list grows to fill the screen. Each card gets an equal share of the
+     height but never shrinks below its minimum, so adding links just makes
+     the page scroll once they no longer fit. */
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+  }
+  li { flex: 1 1 0; min-height: 58px; display: flex; }
+  a {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 6px 14px;
+    background: var(--card);
+    border-radius: 14px;
+    border-left: 5px solid var(--accent, #4f8cff);
+    color: inherit;
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform .08s ease, background .08s ease;
+  }
+  a:active { transform: scale(.98); background: var(--card-press); }
+  .icon { font-size: 26px; width: 34px; text-align: center; flex-shrink: 0; }
+  .txt { flex: 1; min-width: 0; }
+  .name { font-size: 19px; font-weight: 700; line-height: 1.2; }
+  .desc { font-size: 14px; color: var(--muted); line-height: 1.25; margin-top: 2px;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chev { color: var(--muted); font-size: 22px; flex-shrink: 0; }
+</style>
+</head>
 <body>
 <h1>My Tools</h1>
-<ul>
-  <li><a href="tabata-timer/">Tabata Timer</a> — interval timer, work/rest/sets</li>
-  <li><a href="exercise-counter/">Exercise Counter</a> — 10s hold / 10s relax, 10 rounds</li>
-  <li><a href="box-breathing/">Box Breathing</a> — guided 4-4-4-4 breathing exercise</li>
-  <li><a href="serving-size/">Compare Serving Sizes</a> — serving size cost breakdown</li>
-  <li><a href="home-dashboard/">Home Dashboard</a> — tracks daily life activities </li>
-  <li><a href="plumb-line/">Plumb Line</a> — wall-mounting layout: wall, item and hole dimensions to exact offsets</li>
-  <li><a href="packing-list/">Packing List</a> — trip packing checklists from a tagged master list</li>
-  <li><a href="baby-pool/">Baby Pool Scoreboard</a> — who wins the baby pool by sex, weight and hour of birth</li>
-  <li><a href="bjj-log/">BJJ Log</a> — training sessions, mat time and sparring time</li>
-</ul>
+<ul id="tools"></ul>
+
+<script>
+  // Add a tool here: one line, the page builds itself.
+  const TOOLS = [
+    { href: "tabata-timer/",     icon: "⏱️", color: "#ff5a5f", name: "Tabata Timer",          desc: "Interval timer, work/rest/sets" },
+    { href: "exercise-counter/", icon: "🔁", color: "#ff9f1c", name: "Exercise Counter",      desc: "10s hold / 10s relax, 10 rounds" },
+    { href: "box-breathing/",    icon: "🫁", color: "#2ec4b6", name: "Box Breathing",         desc: "Guided 4-4-4-4 breathing" },
+    { href: "serving-size/",     icon: "🧮", color: "#8ac926", name: "Compare Serving Sizes", desc: "Serving size cost breakdown" },
+    { href: "home-dashboard/",   icon: "🏠", color: "#4f8cff", name: "Home Dashboard",        desc: "Tracks daily life activities" },
+    { href: "plumb-line/",       icon: "📐", color: "#c77dff", name: "Plumb Line",            desc: "Wall-mounting layout and hole offsets" },
+    { href: "packing-list/",     icon: "🧳", color: "#ffca3a", name: "Packing List",          desc: "Trip checklists from a tagged master list" },
+    { href: "baby-pool/",        icon: "👶", color: "#ff70a6", name: "Baby Pool Scoreboard",  desc: "Winner by sex, weight and hour of birth" },
+    { href: "bjj-log/",          icon: "🥋", color: "#00f5d4", name: "BJJ Log",               desc: "Sessions, mat time and sparring time" },
+  ];
+
+  const ul = document.getElementById("tools");
+  for (const t of TOOLS) {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = t.href;
+    a.style.setProperty("--accent", t.color);
+    a.innerHTML =
+      '<span class="icon"></span><span class="txt"><div class="name"></div><div class="desc"></div></span><span class="chev">›</span>';
+    a.querySelector(".icon").textContent = t.icon;
+    a.querySelector(".name").textContent = t.name;
+    a.querySelector(".desc").textContent = t.desc;
+    li.appendChild(a);
+    ul.appendChild(li);
+  }
+</script>
 </body>
 </html>
