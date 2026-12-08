@@ -125,6 +125,7 @@ let sb = null, user = null;
 let sessions = [];                 // all non-deleted sessions, newest first
 let types = DEFAULT_TYPES.slice();
 let dataState = 'idle';            // idle | loading | ready | error
+let isOwner = null;                // null = not checked yet; false = signed in with an account that can't use BJJ Log
 let draft = null;                  // the new-session form (kept if you switch tabs)
 let edit = null;                   // the edit form
 let busy = false;
@@ -230,6 +231,10 @@ async function fetchAllSessions() {
 async function loadData() {
   dataState = 'loading';
   try {
+    const owner = await sb.from('bjj_owner').select('user_id').maybeSingle();
+    if (owner.error) throw owner.error;
+    isOwner = !!owner.data;
+    if (!isOwner) { sessions = []; dataState = 'ready'; return; }
     const [rows, settings] = await Promise.all([
       fetchAllSessions(),
       sb.from('bjj_settings').select('session_types').maybeSingle()
@@ -314,6 +319,16 @@ function viewSignIn() {
     <div class="err" id="signinErr"></div>
     <button class="primary" type="submit">Sign in</button>
   </form>`;
+}
+
+function viewWrongAccount() {
+  return `
+  <div class="signin">
+    <h1>Wrong account</h1>
+    <p>You’re signed in as <b>${esc(user.email)}</b>, which can’t use BJJ Log. Nothing can be saved with it.</p>
+    <p class="hint">Sign out, then sign in with your own account.</p>
+    <button class="primary" type="button" data-act="signout" style="margin-top:16px">Sign out</button>
+  </div>`;
 }
 
 function viewForm(f, isEdit) {
@@ -420,6 +435,7 @@ function render() {
   const app = $('#app'), tabs = $('#tabs');
   if (!sb) { tabs.hidden = true; app.innerHTML = `<p class="empty">Can’t load the app — check your connection and reload.</p>`; return; }
   if (!user) { tabs.hidden = true; app.innerHTML = viewSignIn(); return; }
+  if (isOwner === false) { tabs.hidden = true; app.innerHTML = viewWrongAccount(); return; }
   tabs.hidden = false;
   const r = route();
   tabs.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.dataset.tab === (r.name === 'edit' ? 'history' : r.name)));
@@ -513,7 +529,7 @@ document.addEventListener('visibilitychange', async () => {
     const was = user?.id;
     user = session?.user || null;
     if (user && user.id !== was) { render(); await loadData(); draft = null; render(); }
-    if (!user && was) { sessions = []; draft = null; edit = null; dataState = 'idle'; render(); }
+    if (!user && was) { sessions = []; draft = null; edit = null; dataState = 'idle'; isOwner = null; render(); }
   });
   render();
   if (user) { await loadData(); render(); }
