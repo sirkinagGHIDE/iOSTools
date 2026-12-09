@@ -108,7 +108,7 @@ button.row:active,.mrow:active{background:var(--yellow)}
 .mrow{display:flex;align-items:center;gap:10px;padding:10px 14px;min-height:50px;width:100%}
 .mtags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
 .mtags .tag{font-size:12px;padding:1px 6px}
-.tag.always{background:#fff;border-style:dashed;color:#000}
+.tag.always{background:#fff;border-style:solid;color:#000}
 
 /* chips & filter */
 .chips{display:flex;flex-wrap:wrap;gap:8px}
@@ -613,12 +613,19 @@ async function pull() {
   setCloud('loading');
   let row;
   try { row = await fetchRow(); } catch { return setCloud('offline'); }
+  const fromThisAccount = sync.uid === user.id;   // was this device's list last synced with this account?
   sync.uid = user.id; saveSync();
   if (!row) {                                   // nothing in the account yet
     sync.at = null; saveSync();
     return S ? push() : setCloud('synced');
   }
   if (!S) return adopt(row);                     // this device has no list: always take the account's
+  if (!fromThisAccount && valid(row.data)) {     // list made while signed out: the account's list wins
+    const differs = JSON.stringify(S) !== JSON.stringify(row.data);
+    adopt(row);                                  // adopt() keeps this device's list under Backup → Earlier versions
+    if (differs) toast('Loaded your account’s list');
+    return;
+  }
   if (row.updated_at === sync.at) return sync.dirty && S ? push() : setCloud('synced');
   if (sync.dirty && S) return resolveConflict(row);   // both sides changed
   adopt(row);                                   // only the account changed
