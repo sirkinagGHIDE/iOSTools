@@ -10,8 +10,9 @@
 <title>Tabata Timer</title>
 <style>
 /* Look: synthwave. Night sky, a striped sun on a neon grid horizon, glowing
-   type. During a workout the sun, grid, horizon glow and digits all take the
-   phase colour: green = work, red = rest, cyan = set break, amber = start delay. */
+   type. During a workout the whole screen floods with the phase colour
+   (bright at the top, deeper at the horizon), with the grid and sun on top:
+   green = work, red = rest, cyan = set break, amber = start delay, purple = done. */
 :root{
   --pink:#ff2a6d; --cyan:#2de2e6; --green:#39ff8a; --amber:#f9c80e; --purple:#b026ff;
   --text:#f5e9ff; --muted:#a58bc7;
@@ -35,11 +36,29 @@ body {
   z-index: 0;              /* own stacking context so the sun and grid sit above the background */
   overflow-x: hidden;
 }
-body[data-phase="work"]  { --ph: var(--green); }
-body[data-phase="rest"]  { --ph: var(--pink); }
-body[data-phase="break"] { --ph: var(--cyan); }
-body[data-phase="delay"] { --ph: var(--amber); }
-body[data-phase="done"]  { --ph: var(--purple); }
+body[data-phase="work"]  { --ph: #14c96a; --phd: #04532c; }
+body[data-phase="rest"]  { --ph: #ff2a6d; --phd: #6e052b; }
+body[data-phase="break"] { --ph: #12b5d0; --phd: #053f5c; }
+body[data-phase="delay"] { --ph: #e0a800; --phd: #613700; }
+body[data-phase="done"]  { --ph: #b026ff; --phd: #330966; }
+
+/* flood the screen with the phase colour while the timer runs */
+body[data-phase] {
+  background: linear-gradient(180deg, var(--ph) 0%, var(--ph) 40%, var(--phd) 100%);
+  background-color: var(--ph);
+}
+body[data-phase]::before {
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.8) 0 2px, transparent 2px 64px),
+    repeating-linear-gradient(0deg,  rgba(255,255,255,.8) 0 2px, transparent 2px 44px),
+    var(--phd);
+  opacity: .55;
+}
+body[data-phase]::after {
+  background: linear-gradient(180deg, #ffe45e 0%, #ff6c5c 60%, #ff38ba 100%);
+  opacity: .55;
+  filter: drop-shadow(0 0 30px rgba(255,228,94,.6));
+}
 
 /* neon grid floor */
 body::before {
@@ -169,21 +188,22 @@ input:focus { border-color: var(--cyan); box-shadow: 0 0 10px rgba(45,226,230,.6
   text-transform: uppercase;
   letter-spacing: .25em;
   padding-left: .25em;
-  color: var(--ph);
-  text-shadow: 0 0 8px var(--ph), 0 0 24px var(--ph);
+  color: #fff;
+  text-shadow: 0 0 10px rgba(255,255,255,.6), 3px 3px 0 rgba(13,2,33,.45);
 }
 .phaseTime {
   font: 900 clamp(88px, 27vw, 200px)/1 var(--display);
   margin: 4vh 0 3vh;
   color: #fff;
-  text-shadow: 0 0 6px #fff, 0 0 18px var(--ph), 0 0 42px var(--ph);
+  text-shadow: 0 0 8px rgba(255,255,255,.8), 0 0 30px rgba(255,255,255,.35), 5px 5px 0 rgba(13,2,33,.4);
   font-variant-numeric: tabular-nums;
 }
 .line {
   font: 500 16px var(--display);
   letter-spacing: .06em;
   margin: 8px 0;
-  color: var(--text);
+  color: #fff;
+  text-shadow: 1px 1px 0 rgba(13,2,33,.5);
 }
 #roundSet {
   font: 700 18px var(--display);
@@ -193,10 +213,10 @@ input:focus { border-color: var(--cyan); box-shadow: 0 0 10px rgba(45,226,230,.6
   display: inline-block;
   padding: 8px 14px;
   margin-bottom: 8px;
-  border: 1px solid var(--ph);
+  border: 2px solid #fff;
   border-radius: 10px;
-  background: rgba(13,2,33,.6);
-  box-shadow: 0 0 12px var(--ph);
+  background: rgba(13,2,33,.35);
+  box-shadow: 0 0 12px rgba(255,255,255,.5);
 }
 
 .controls {
@@ -205,7 +225,15 @@ input:focus { border-color: var(--cyan); box-shadow: 0 0 10px rgba(45,226,230,.6
   max-width: 520px; margin: 0 auto;
   padding: 12px 16px calc(env(safe-area-inset-bottom) + 14px);
 }
-#pauseBtn { color: #fff; border-color: #ff38ba; background: rgba(255,56,186,.25); box-shadow: 0 0 14px rgba(255,56,186,.6); text-shadow: 0 0 6px rgba(255,56,186,.9); }
+.controls button {
+  color: #fff;
+  border-color: rgba(255,255,255,.85);
+  background: rgba(13,2,33,.55);
+  box-shadow: 0 0 10px rgba(255,255,255,.3);
+  text-shadow: none;
+}
+.controls button:active { background: rgba(13,2,33,.8); }
+#pauseBtn { color: #0d0221; background: #fff; border-color: #fff; box-shadow: 0 0 16px rgba(255,255,255,.7); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
