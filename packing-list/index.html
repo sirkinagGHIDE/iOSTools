@@ -212,6 +212,14 @@ textarea.in{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:
 <script>
 /* ================= storage ================= */
 const KEY = 'packingList.v1', UIKEY = 'packingList.ui', PREVKEY = 'packingList.prev';
+/* Arriving from a password-reset email: the link ends in #access_token=…&type=recovery
+   (or #error=… if it expired). Read it now, before the sign-in library clears it. */
+const ARRIVED_HASH = location.hash;
+let recovering = /type=recovery/.test(ARRIVED_HASH);
+const resetLinkError = (() => {
+  const m = ARRIVED_HASH.match(/error_description=([^&]*)/);
+  return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : '';
+})();
 const $ = s => document.querySelector(s);
 let _n = 0;
 const uid = () => Date.now().toString(36) + (_n++).toString(36) + Math.random().toString(36).slice(2, 6);
@@ -561,8 +569,18 @@ async function cloudInit() {
   try { await loadLib(); } catch { libFailed = true; setCloud('offline'); return; }
   sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'packingList.auth' } });
   sb.auth.onAuthStateChange((_e, session) => { user = session?.user || null; });
+  sb.auth.onAuthStateChange(e => { if (e === 'PASSWORD_RECOVERY') recovering = true; });
   const { data } = await sb.auth.getSession();
   user = data.session?.user || null;
+  if (!user) recovering = false;          // link didn't sign in (expired / already used)
+  if (recovering || resetLinkError) {
+    history.replaceState(null, '', location.pathname + location.search + '#/account');
+    render();
+    if (resetLinkError) tell(`That reset link didn’t work (${resetLinkError}). Request a new one from Account & sync.`);
+  }
+  // Signed in through a reset link as someone other than the person this device last synced:
+  // that list belongs to them, so drop it before loading this account's (same as signing in).
+  if (user && sync.uid && sync.uid !== user.id) { S = null; sync = { dirty: false }; writeLocal(); saveSync(); }
   if (user) await pull(); else setCloud('off');
   if (location.hash === '#/account') render();
 }
@@ -649,6 +667,8 @@ function authError(e) {
   if (/email_address_not_authorized/i.test(m)) return 'Sign-up is blocked because “Confirm email” is still on in Supabase (Authentication → Sign In / Providers → Email).';
   if (/signup_disabled|Signups not allowed/i.test(m)) return 'New sign-ups are turned off for this app.';
   if (/weak_password|at least/i.test(m)) return 'Password is too short — use at least 8 characters.';
+  if (/same_password|different from the old/i.test(m)) return 'Choose a password different from your old one.';
+  if (/rate limit|over_email_send_rate_limit/i.test(m)) return 'Too many emails sent recently. Wait an hour and try again.';
   if (/email_not_confirmed/i.test(m)) return 'This account’s email isn’t confirmed yet.';
   if (/fetch|network/i.test(m)) return 'Can’t reach the server. Check your connection.';
   return 'Something went wrong: ' + m;
@@ -675,6 +695,12 @@ function viewAccount() {
   if (!sb) return head + `<p class="hint">${libFailed
     ? 'Can’t reach the sync service right now. Your list is still saved on this device. Try again when you’re online.'
     : 'Connecting…'}</p>`;
+  if (user && recovering) return head + `
+  <p class="hint">Signed in as ${esc(user.email)} from your reset link. Choose a new password.</p>
+  <form data-submit="changePw">
+    <label class="field"><span>New password</span><input class="in" id="newPw" type="password" autocomplete="new-password" placeholder="8+ characters"></label>
+    <button class="btn primary mt" type="submit">Save password</button>
+  </form>`;
   if (user) return head + `
   <div class="group">
     <div class="row"><div class="grow"><div class="ttl">${esc(user.email)}</div><div class="sub" id="cloudStatus">${esc(cloudLabel())}</div></div></div>
@@ -696,6 +722,7 @@ function viewAccount() {
     <label class="field"><span>Password</span><input class="in" id="authPw" type="password" autocomplete="current-password"></label>
     <button class="btn primary mt" type="submit">Sign in</button>
     <button class="btn" type="button" data-act="signUp">Create account</button>
+    <button class="btn" type="button" data-act="forgotPw">Forgot password?</button>
   </form>
   <p class="hint">${S ? 'Your current list on this device is uploaded when you create an account.' : ''}</p>`;
 }
@@ -1330,6 +1357,13 @@ const actions = {
   },
   importPaste: () => restore($('#importText').value),
   restorePrev: el => { const p = loadPrev()[+el.dataset.i]; if (p) restore(JSON.stringify(p.data)); },
+  forgotPw: async () => {
+    const email = $('#authEmail').value.trim();
+    if (!email) return tell('Type your email above first, then tap Forgot password.');
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) return tell(authError(error));
+    tell('If that email has an account, a reset link is on its way. Open it on this device.');
+  },
   syncNow: async () => { if (!user) return; await (sync.dirty ? push() : pull()); toast(cloud === 'synced' ? 'Synced' : 'Couldn’t sync — will retry'); },
   signUp: async () => {
     const email = $('#authEmail').value.trim(), pw = $('#authPw').value;
@@ -1342,7 +1376,7 @@ const actions = {
   },
   signOut: async () => {
     if (sync.dirty && !(await ask('Some changes haven’t reached your account yet and will be lost. Sign out anyway?', { ok: 'Sign out', danger: true }))) return;
-    await sb.auth.signOut();
+    await sb.auth.signOut({ scope: 'local' });   // this device only; other tools and devices stay signed in
     user = null; S = null; sync = { dirty: false }; writeLocal(); saveSync(); setCloud('off');
     location.hash = '#/account'; render();
   },
@@ -1405,7 +1439,9 @@ document.addEventListener('submit', async e => {
     if (pw.length < 8) return tell('Use a password of at least 8 characters.');
     const { error } = await sb.auth.updateUser({ password: pw });
     if (error) return tell(authError(error));
-    $('#newPw').value = ''; return toast('Password updated');
+    $('#newPw').value = '';
+    if (recovering) { recovering = false; location.hash = '#/'; render(); }
+    return toast('Password updated');
   }
   const inp = f.querySelector('input');
   const name = inp.value.trim();

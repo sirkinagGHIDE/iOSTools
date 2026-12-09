@@ -138,6 +138,9 @@
   .signin h1 { font-size: 22px; text-align: center; margin-bottom: 24px; }
   .signin input { margin-bottom: 12px; }
   .signin p { font-size: 21px; }
+  .signin .forgot { display: block; width: 100%; margin-top: 14px; background: none; border: 0; box-shadow: none;
+    color: var(--cyan); font-size: 19px; text-align: center; text-decoration: underline; padding: 10px 0; }
+  .signin .ok { color: var(--cyan); min-height: 22px; margin: 6px 0; font-size: 19px; }
   .err { color: var(--danger); min-height: 22px; margin: 6px 0; font-size: 19px; }
 
   /* ---- stage b: repeat last, tap-to-pick, type editor ---- */
@@ -194,6 +197,14 @@ const norm = s => String(s ?? '').trim().replace(/\s+/g, ' ');
 
 /* ---------- state ---------- */
 let sb = null, user = null;
+/* Arriving from a password-reset email: the link ends in #access_token=…&type=recovery
+   (or #error=… if it expired). Read it now, before the sign-in library clears it. */
+const ARRIVED_HASH = location.hash;
+let recovering = /type=recovery/.test(ARRIVED_HASH);
+const resetLinkError = (() => {
+  const m = ARRIVED_HASH.match(/error_description=([^&]*)/);
+  return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : '';
+})();
 let sessions = [];                 // all non-deleted sessions, newest first
 let types = DEFAULT_TYPES.slice();
 let dataState = 'idle';            // idle | loading | ready | error
@@ -362,6 +373,9 @@ function errMsg(e) {
   if (/row-level security|permission denied|42501/i.test(m)) return 'This account isn’t allowed to use BJJ Log.';
   if (/fetch|network|Failed to/i.test(m)) return 'Can’t reach the server. Nothing was saved — try again.';
   if (/sparring_within_total/i.test(m)) return 'Sparring time can’t be longer than total time.';
+  if (/rate limit|over_email_send_rate_limit/i.test(m)) return 'Too many emails sent recently. Wait an hour and try again.';
+  if (/weak_password|at least/i.test(m)) return 'Password is too short — use at least 8 characters.';
+  if (/same_password|different from the old/i.test(m)) return 'Choose a password different from your old one.';
   return 'Something went wrong: ' + m;
 }
 
@@ -509,8 +523,21 @@ function viewSignIn() {
     <h1>BJJ Log</h1>
     <input type="email" name="email" placeholder="Email" autocomplete="username" required>
     <input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
-    <div class="err" id="signinErr"></div>
+    <div class="err" id="signinErr">${resetLinkError ? esc('That reset link didn’t work (' + resetLinkError + '). Request a new one.') : ''}</div>
+    <div class="ok" id="signinOk"></div>
     <button class="primary" type="submit">Sign in</button>
+    <button class="forgot" type="button" data-act="forgot">Forgot password?</button>
+  </form>`;
+}
+
+function viewNewPassword() {
+  return `
+  <form class="signin" id="newpw">
+    <h1>New password</h1>
+    <p>Signed in as ${esc(user.email)}. Choose a new password.</p>
+    <input type="password" name="password" placeholder="New password (8+ characters)" autocomplete="new-password" minlength="8" required>
+    <div class="err" id="newpwErr"></div>
+    <button class="primary" type="submit">Save password</button>
   </form>`;
 }
 
@@ -658,6 +685,7 @@ function render() {
   const app = $('#app'), tabs = $('#tabs');
   if (!sb) { tabs.hidden = true; app.innerHTML = `<p class="empty">Can’t load the app — check your connection and reload.</p>`; return; }
   if (!user) { tabs.hidden = true; app.innerHTML = viewSignIn(); return; }
+  if (recovering) { tabs.hidden = true; app.innerHTML = viewNewPassword(); return; }
   if (isOwner === false) { tabs.hidden = true; app.innerHTML = viewWrongAccount(); return; }
   tabs.hidden = false;
   const r = route();
@@ -719,7 +747,8 @@ document.addEventListener('click', e => {
     case 'save': saveForm(); break;
     case 'delete': deleteSession(f.id); break;
     case 'retry': loadData().then(render); render(); break;
-    case 'signout': sb.auth.signOut(); break;
+    case 'signout': sb.auth.signOut({ scope: 'local' }); break;   // this device only; other tools and devices stay signed in
+    case 'forgot': sendReset(); break;
     /* session-type editor */
     case 'tup': case 'tdown': {
       const i = +b.dataset.i, j = act === 'tup' ? i - 1 : i + 1;
@@ -773,7 +802,30 @@ document.addEventListener('change', e => {
   if (e.target.id === 'f_spar')  { setSparring(f, e.target.value); e.target.value = f.sparring_min; refreshNumbers(f); }
 });
 
+async function sendReset() {
+  const form = $('#signin'), err = $('#signinErr'), ok = $('#signinOk');
+  const email = String(new FormData(form).get('email') || '').trim();
+  err.textContent = ''; ok.textContent = '';
+  if (!email) { err.textContent = 'Type your email above first.'; return; }
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  if (error) { err.textContent = errMsg(error); return; }
+  ok.textContent = 'If that email has an account, a reset link is on its way. Open it on this device.';
+}
+
 document.addEventListener('submit', async e => {
+  if (e.target.id === 'newpw') {
+    e.preventDefault();
+    const pw = String(new FormData(e.target).get('password') || ''), err = $('#newpwErr'), btn = e.target.querySelector('button');
+    if (pw.length < 8) { err.textContent = 'Use at least 8 characters.'; return; }
+    btn.disabled = true; err.textContent = '';
+    const { error } = await sb.auth.updateUser({ password: pw });
+    btn.disabled = false;
+    if (error) { err.textContent = errMsg(error); return; }
+    recovering = false;
+    render();
+    toast('Password saved');
+    return;
+  }
   if (e.target.id !== 'signin') return;
   e.preventDefault();
   const fd = new FormData(e.target), err = $('#signinErr'), btn = e.target.querySelector('button');
@@ -800,7 +852,10 @@ document.addEventListener('visibilitychange', async () => {
   });
   const { data } = await sb.auth.getSession();
   user = data.session?.user || null;
+  if (!user) recovering = false;          // link didn't sign in (expired / already used)
+  if (recovering || resetLinkError) history.replaceState(null, '', location.pathname + location.search);
   sb.auth.onAuthStateChange(async (event, session) => {
+    if (event === 'PASSWORD_RECOVERY') recovering = true;
     const was = user?.id;
     user = session?.user || null;
     if (user && user.id !== was) { render(); await loadData(); draft = null; render(); }
