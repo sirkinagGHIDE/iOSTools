@@ -174,7 +174,7 @@ textarea.in{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:
 #dlg.open{display:flex}
 .dlgbox{width:100%;max-width:320px;background:#fff;border:var(--b);box-shadow:8px 8px 0 #000;text-align:center;animation:pop .14s ease-out}
 @keyframes pop{from{transform:translate(-6px,-6px)}to{transform:none}}
-.dlgmsg{padding:20px 18px 18px;font-size:16px;line-height:1.4}
+.dlgmsg{padding:20px 18px 18px;font-size:16px;line-height:1.4;white-space:pre-line}
 .dlgbtns{display:flex;border-top:var(--b)}
 .dlgbtns button{flex:1;padding:13px;font-size:17px;font-weight:700;text-align:center}
 .dlgbtns button+button{border-left:var(--b)}
@@ -211,7 +211,7 @@ textarea.in{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:
 
 <script>
 /* ================= storage ================= */
-const KEY = 'packingList.v1', UIKEY = 'packingList.ui';
+const KEY = 'packingList.v1', UIKEY = 'packingList.ui', PREVKEY = 'packingList.prev';
 const $ = s => document.querySelector(s);
 let _n = 0;
 const uid = () => Date.now().toString(36) + (_n++).toString(36) + Math.random().toString(36).slice(2, 6);
@@ -391,6 +391,19 @@ function writeLocal() {
 /* Every edit goes through save(): it's written on this device immediately, then uploaded
    to your account (if signed in) a moment later. */
 function save() { writeLocal(); markDirty(); }
+
+/* Safety net: before this device's list is replaced (by the account's copy, a restore or a reset),
+   keep the old one here. The last 5 are listed under Backup & restore and can be put back. */
+const sizeOf = d => `${d.items.length} item${d.items.length === 1 ? '' : 's'}, ${d.trips.length} trip${d.trips.length === 1 ? '' : 's'}`;
+function loadPrev() { try { const a = JSON.parse(localStorage.getItem(PREVKEY)); return Array.isArray(a) ? a.filter(p => valid(p.data)) : []; } catch { return []; } }
+function stashPrev(incoming) {
+  if (!S) return;
+  const cur = JSON.stringify(S);
+  if (incoming && JSON.stringify(incoming) === cur) return;
+  const list = loadPrev().filter(p => JSON.stringify(p.data) !== cur);
+  list.unshift({ at: new Date().toISOString(), data: JSON.parse(cur) });
+  try { localStorage.setItem(PREVKEY, JSON.stringify(list.slice(0, 5))); } catch {}
+}
 function saveUI() { try { localStorage.setItem(UIKEY, JSON.stringify(ui)); } catch {} }
 if (S) writeLocal();
 
@@ -561,13 +574,15 @@ async function fetchRow() {
 }
 function adopt(row) {
   if (!valid(row.data)) { tell('The list saved in your account looks damaged, so it was not loaded.'); return; }
+  stashPrev(row.data);
   S = migrate(row.data); sync.at = row.updated_at; sync.dirty = false; sync.uid = user.id;
   writeLocal(); saveSync(); setCloud('synced'); render();
 }
 async function resolveConflict(row) {
-  const keepCloud = await ask(sync.at
+  const sizes = valid(row.data) ? `\n\nAccount: ${sizeOf(row.data)}\nThis device: ${sizeOf(S)}` : '';
+  const keepCloud = await ask((sync.at
       ? 'Your list was changed on another device and on this one since the last sync. Which version do you want to keep? The other one is replaced.'
-      : 'This device already has a list, and your account has one too. Which do you want to keep? The other one is replaced.',
+      : 'This device already has a list, and your account has one too. Which do you want to keep? The other one is replaced.') + sizes,
     { ok: 'Keep account’s list', cancelLabel: 'Keep this device’s' });
   if (keepCloud) return adopt(row);
   sync.at = row.updated_at; sync.uid = user.id; saveSync();
@@ -585,6 +600,7 @@ async function pull() {
     sync.at = null; saveSync();
     return S ? push() : setCloud('synced');
   }
+  if (!S) return adopt(row);                     // this device has no list: always take the account's
   if (row.updated_at === sync.at) return sync.dirty && S ? push() : setCloud('synced');
   if (sync.dirty && S) return resolveConflict(row);   // both sides changed
   adopt(row);                                   // only the account changed
@@ -863,6 +879,14 @@ function viewBackup() {
   <input type="file" id="importInput" accept="application/json,.json,.txt" hidden>
   <label class="field"><span>Or paste backup text</span><textarea class="in" id="importText" placeholder='{"v":1,...}'></textarea></label>
   <button class="btn" data-act="importPaste">Restore from pasted text</button>
+  ${(() => { const prev = loadPrev(); return prev.length ? `
+  <h2 class="sec">Earlier versions on this device</h2>
+  <div class="group">${prev.map((p, i) => `
+    <button class="row" style="width:100%" data-act="restorePrev" data-i="${i}">
+      <div class="grow"><div class="ttl">${esc(new Date(p.at).toLocaleString())}</div><div class="sub">${esc(sizeOf(p.data))}</div></div>
+      <span class="chev">›</span>
+    </button>`).join('')}</div>
+  <p class="hint">Kept automatically whenever this device’s list was replaced. Tap one to put it back.</p>` : ''; })()}
   <h2 class="sec">Starter lists</h2>
   <button class="btn" style="margin-top:0" data-act="mergeStarterSheet">Add missing items from a starter list…</button>
   <p class="hint">Adds categories, tags and items you don’t already have. Nothing is deleted or changed.</p>
@@ -1305,6 +1329,7 @@ const actions = {
     inp.click();
   },
   importPaste: () => restore($('#importText').value),
+  restorePrev: el => { const p = loadPrev()[+el.dataset.i]; if (p) restore(JSON.stringify(p.data)); },
   syncNow: async () => { if (!user) return; await (sync.dirty ? push() : pull()); toast(cloud === 'synced' ? 'Synced' : 'Couldn’t sync — will retry'); },
   signUp: async () => {
     const email = $('#authEmail').value.trim(), pw = $('#authPw').value;
@@ -1322,7 +1347,9 @@ const actions = {
     location.hash = '#/account'; render();
   },
   pickStarter: el => {
-    S = seed(el.dataset.kind); save(); location.hash = '#/'; render();
+    S = seed(el.dataset.kind);
+    if (user) { sync.at = null; saveSync(); }   // upload as new: if the account already has a list, ask first
+    save(); location.hash = '#/'; render();
     toast(`${STARTERS[el.dataset.kind].label} loaded`);
   },
   mergeStarterSheet: () => {
@@ -1341,7 +1368,7 @@ const actions = {
       reset: async b => {
         const k = b.dataset.kind;
         if (!(await ask(`Delete everything and load the ${STARTERS[k].label}? Export a backup first if unsure.`, { ok: 'Erase everything', danger: true }))) return;
-        S = seed(k); ui = { collapsed: {}, filter: null }; save(); saveUI(); closeSheet(); location.hash = '#/'; render(); toast('Reset');
+        stashPrev(); S = seed(k); ui = { collapsed: {}, filter: null }; save(); saveUI(); closeSheet(); location.hash = '#/'; render(); toast('Reset');
       }
     });
   }
@@ -1352,6 +1379,7 @@ async function restore(text) {
   try { d = JSON.parse(text); } catch { tell('That isn’t valid backup text.'); return; }
   if (!valid(d)) { tell('That file doesn’t look like a packing list backup.'); return; }
   if (!(await ask(`Replace current data with backup (${d.items.length} master items, ${d.trips.length} trips)?`, { ok: 'Replace', danger: true }))) return;
+  stashPrev(d);
   S = migrate(d); save(); toast('Restored'); location.hash = '#/'; render();
 }
 
