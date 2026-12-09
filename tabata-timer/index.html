@@ -2,122 +2,271 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+<meta name="theme-color" content="#ff9ad5"/>
 <title>Tabata Timer</title>
 <style>
+/* Look: vaporwave. Pastel sunset sky, a pastel grid floor, Windows 95 window
+   chrome and bevelled buttons, wide-spaced type with katakana subtitles.
+   Phase colours keep the old meaning: mint = work (was green),
+   pink = rest (was red), cyan = set break (was blue), lavender = start delay. */
+:root{
+  --pink:#ff71ce; --cyan:#01cdfe; --mint:#05ffa1; --lav:#b967ff; --lemon:#fffb96;
+  --ink:#241038; --gray:#c0c0c0; --dark:#808080;
+  --ui:Tahoma,Verdana,"Segoe UI",sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+
+html { min-height: 100%; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   text-align: center;
   margin: 0;
   padding: 20px;
-  transition: background-color 0.25s;
-  background-color: #111;
-  color: white;
-  box-sizing: border-box;
+  min-height: 100vh;
+  color: var(--ink);
+  background: linear-gradient(180deg, #ff9ad5 0%, #c3a6ff 50%, #8be9fd 100%) fixed;
+  transition: background 0.25s;
+  position: relative;
+  overflow-x: hidden;
+}
+/* pastel grid floor */
+body::before {
+  content: "";
+  position: fixed; left: -50%; right: -50%; bottom: 0; height: 38vh;
+  z-index: -1; pointer-events: none;
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,.75) 0 2px, transparent 2px 64px),
+    repeating-linear-gradient(0deg,  rgba(255,255,255,.75) 0 2px, transparent 2px 44px);
+  transform: perspective(300px) rotateX(60deg);
+  transform-origin: bottom center;
+  -webkit-mask-image: linear-gradient(to top, #000 15%, transparent 95%);
+          mask-image: linear-gradient(to top, #000 15%, transparent 95%);
 }
 
-*, *::before, *::after {
-  box-sizing: border-box;
+/* while the timer runs, lift the floor above the taskbar */
+body[data-phase]::before { bottom: calc(env(safe-area-inset-bottom) + 58px); height: 30vh; }
+
+/* phase backgrounds (set from JS through body[data-phase]) */
+body[data-phase="work"]  { background: var(--mint); }
+body[data-phase="rest"]  { background: var(--pink); }
+body[data-phase="break"] { background: var(--cyan); }
+body[data-phase="delay"] { background: var(--lav); }
+body[data-phase="done"]  { background: linear-gradient(180deg, #ff71ce, #b967ff 55%, #01cdfe) fixed; }
+
+/* ---------- Windows 95 bits ---------- */
+.bevel, button {
+  background: var(--gray);
+  color: #000;
+  border: 2px solid;
+  border-color: #fff #404040 #404040 #fff;
+  box-shadow: inset -1px -1px var(--dark), inset 1px 1px #dfdfdf;
+  border-radius: 0;
 }
+button {
+  font-family: var(--ui);
+  font-size: 17px;
+  padding: 10px 14px;
+  margin: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button:active {
+  border-color: #404040 #fff #fff #404040;
+  box-shadow: inset 1px 1px var(--dark), inset -1px -1px #dfdfdf;
+  padding: 11px 13px 9px 15px;
+}
+
+.win {
+  width: 100%;
+  padding: 3px;
+  text-align: left;
+  box-shadow: inset -1px -1px var(--dark), inset 1px 1px #dfdfdf, 8px 8px 0 rgba(36,16,56,.25);
+}
+.titlebar {
+  display: flex; align-items: center; gap: 6px;
+  padding: 3px 4px 3px 8px;
+  background: linear-gradient(90deg, var(--pink), var(--lav) 55%, var(--cyan));
+  color: #fff;
+  font: bold 15px var(--ui);
+  letter-spacing: .04em;
+  text-shadow: 1px 1px 0 rgba(36,16,56,.45);
+}
+.titlebar .t { flex: 1; }
+.titlebar .wb {
+  width: 20px; height: 18px; display: grid; place-items: center;
+  font: bold 12px/1 var(--ui); color: #000; text-shadow: none;
+}
+.winbody { padding: 14px 14px 16px; font-family: var(--ui); }
 
 /* ---------- Setup UI ---------- */
 #setup {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  height: 100vh;
-  gap: 14px;
+  align-items: center;
+  min-height: calc(100vh - 40px);
   max-width: 420px;
   margin: 0 auto;
+  gap: 18px;
 }
-
+.logo {
+  font-family: "Times New Roman", Georgia, serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: 46px;
+  letter-spacing: .12em;
+  color: #fff;
+  text-shadow: 3px 3px 0 var(--pink), 6px 6px 0 var(--cyan);
+  line-height: 1;
+}
+.logo small {
+  display: block; margin-top: 8px;
+  font: 700 15px var(--ui); font-style: normal; letter-spacing: .5em;
+  color: var(--ink); text-shadow: none;
+}
 .setup-row {
   display: flex;
   justify-content: space-between;
-  font-size: 20px;
+  align-items: center;
+  font-size: 18px;
+  padding: 6px 0;
 }
+.setup-row.total {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  background: var(--ink);
+  color: var(--mint);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 18px;
+  box-shadow: inset 1px 1px #000, inset -1px -1px #fff;
+}
+.setup-row.total strong { color: var(--pink); font-weight: 700; letter-spacing: .08em; }
+#setupRemaining { font-size: 22px; font-weight: 700; }
 
 input {
-  width: 80px;
-  font-size: 20px;
+  width: 84px;
+  font: 20px ui-monospace, Menlo, monospace;
   text-align: right;
-  background: #222;
-  color: white;
-  border: 1px solid #444;
-  border-radius: 6px;
+  background: #fff;
+  color: #000;
+  border: 2px solid;
+  border-color: var(--dark) #fff #fff var(--dark);
+  box-shadow: inset 1px 1px #404040;
+  border-radius: 0;
   padding: 4px 8px;
+  outline: none;
+  -webkit-appearance: none;
 }
+input::placeholder { color: #9a8fae; }
+input:focus { background: var(--lemon); }
 
 #startBtn {
-  margin-top: 30px;
-  font-size: 22px;
+  display: block;
+  width: 100%;
+  margin-top: 18px;
+  font-size: 20px;
+  font-weight: 700;
   padding: 12px;
-  border-radius: 8px;
-  border: none;
-  background: #28a745;
-  color: white;
-  cursor: pointer;
+  letter-spacing: .3em;
 }
+#startBtn:active { padding: 13px 11px 11px 13px; }
+#startBtn::before { content: "▶ "; color: var(--pink); }
 
 /* ---------- Timer UI ---------- */
 #timer {
   display: none;
+  padding-bottom: 90px;
 }
-
 .big {
-  font-size: 32px;
-  font-weight: 600;
+  margin-top: 6vh;
+  font: 700 30px var(--ui);
+  text-transform: uppercase;
+  letter-spacing: .45em;
+  padding-left: .45em; /* balances the trailing letter-spacing */
 }
+/* katakana subtitle under the phase name */
+.big::after {
+  display: block;
+  margin-top: 6px;
+  font-size: 18px;
+  letter-spacing: .3em;
+  opacity: .7;
+}
+body[data-phase="work"]  .big::after { content: "ワーク"; }
+body[data-phase="rest"]  .big::after { content: "レスト"; }
+body[data-phase="break"] .big::after { content: "ブレイク"; }
+body[data-phase="delay"] .big::after { content: "スタンバイ"; }
+body[data-phase="done"]  .big::after { content: "おつかれさま"; }
 
 .phaseTime {
-  font-size: 56px;
+  font-family: "Times New Roman", Georgia, serif;
+  font-style: italic;
   font-weight: 700;
-  margin: 12px 0;
+  font-size: clamp(96px, 30vw, 220px);
+  line-height: 1;
+  margin: 3vh 0;
+  color: #fff;
+  text-shadow: 4px 4px 0 var(--ink), 8px 8px 0 rgba(36,16,56,.3);
+  font-variant-numeric: tabular-nums;
 }
-
 .line {
-  font-size: 18px;
+  font: 18px ui-monospace, Menlo, monospace;
   margin: 6px 0;
 }
-
 #roundSet {
-  font-size: 22px;
-  font-weight: 600;
+  font: 700 20px var(--ui);
+  white-space: pre;
+}
+#roundSet:not(:empty) {
+  display: inline-block;
+  padding: 6px 12px;
+  background: rgba(255,255,255,.55);
+  border: 2px solid var(--ink);
+  margin-bottom: 10px;
 }
 
-button {
-  margin: 8px;
-  font-size: 18px;
-  padding: 10px 16px;
-  border-radius: 8px;
-  border: none;
-  background: #333;
-  color: white;
-  cursor: pointer;
+/* taskbar with the controls */
+.taskbar {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+  padding: 4px 4px calc(env(safe-area-inset-bottom) + 4px);
+  background: var(--gray);
+  border-top: 2px solid #fff;
+  box-shadow: 0 -1px 0 #dfdfdf;
 }
-
-button:active {
-  opacity: 0.7;
-}
+.taskbar button { font-size: 15px; padding: 12px 4px; }
+.taskbar button:active { padding: 13px 3px 11px 5px; }
+#pauseBtn { font-weight: 700; }
 </style>
 </head>
 <body>
 
 <!-- ---------- Setup Screen ---------- -->
 <div id="setup">
-  <div class="setup-row">
-    <span><strong>Total Remaining</strong></span>
-    <span id="setupRemaining">0:00</span>
+  <div class="logo">ＴＡＢＡＴＡ<small>タバタ・タイマー</small></div>
+
+  <div class="win bevel">
+    <div class="titlebar">
+      <span class="t">tabata.exe</span>
+      <span class="wb bevel">_</span><span class="wb bevel">□</span><span class="wb bevel">×</span>
+    </div>
+    <div class="winbody">
+      <div class="setup-row total">
+        <span><strong>TOTAL</strong></span>
+        <span id="setupRemaining">0:00</span>
+      </div>
+
+      <div class="setup-row"><span>Work (s)</span><input id="work" placeholder="30" type="text" inputmode="numeric" pattern="[0-9]*"></div>
+      <div class="setup-row"><span>Rest (s)</span><input id="rest" placeholder="15" type="text" inputmode="numeric" pattern="[0-9]*"></div>
+      <div class="setup-row"><span>Rounds / Set</span><input id="rounds" placeholder="8" type="text" inputmode="numeric" pattern="[0-9]*"></div>
+      <div class="setup-row"><span>Sets</span><input id="sets" placeholder="3" type="text" inputmode="numeric" pattern="[0-9]*"></div>
+      <div class="setup-row"><span>Set Break (s)</span><input id="setBreak" placeholder="60" type="text" inputmode="numeric" pattern="[0-9]*"></div>
+      <div class="setup-row"><span>Start Delay (s)</span><input id="delay" placeholder="5" type="text" inputmode="numeric" pattern="[0-9]*"></div>
+
+      <button id="startBtn" onclick="startWorkout()">START</button>
+    </div>
   </div>
-
-  <div class="setup-row"><span>Work (s)</span><input id="work" placeholder="30" type="text" inputmode="numeric" pattern="[0-9]*"></div>
-  <div class="setup-row"><span>Rest (s)</span><input id="rest" placeholder="15" type="text" inputmode="numeric" pattern="[0-9]*"></div>
-  <div class="setup-row"><span>Rounds / Set</span><input id="rounds" placeholder="8" type="text" inputmode="numeric" pattern="[0-9]*"></div>
-  <div class="setup-row"><span>Sets</span><input id="sets" placeholder="3" type="text" inputmode="numeric" pattern="[0-9]*"></div>
-  <div class="setup-row"><span>Set Break (s)</span><input id="setBreak" placeholder="60" type="text" inputmode="numeric" pattern="[0-9]*"></div>
-  <div class="setup-row"><span>Start Delay (s)</span><input id="delay" placeholder="5" type="text" inputmode="numeric" pattern="[0-9]*"></div>
-
-  <button id="startBtn" onclick="startWorkout()">Start</button>
 </div>
 
 <!-- ---------- Timer Screen ---------- -->
@@ -128,10 +277,12 @@ button:active {
   <div class="line" id="elapsed"></div>
   <div class="line" id="remaining"></div>
 
-  <button onclick="pauseResume()" id="pauseBtn">Pause</button>
-  <button onclick="resetTimer()">Reset</button>
-  <button onclick="skipPhase()">Skip Phase</button>
-  <button onclick="backToSetup()">New Workout</button>
+  <div class="taskbar">
+    <button onclick="pauseResume()" id="pauseBtn">Pause</button>
+    <button onclick="resetTimer()">Reset</button>
+    <button onclick="skipPhase()">Skip</button>
+    <button onclick="backToSetup()">New</button>
+  </div>
 </div>
 
 <script>
@@ -253,7 +404,7 @@ function backToSetup() {
   tickInterval = null;
   document.getElementById("timer").style.display = "none";
   document.getElementById("setup").style.display = "flex";
-  document.body.style.backgroundColor = "#111";
+  delete document.body.dataset.phase;
 }
 
 // ---------- Start ----------
@@ -332,7 +483,7 @@ function tick() {
     document.getElementById("phase").innerText = "Workout Complete";
     document.getElementById("phaseTime").innerText = "";
     document.getElementById("roundSet").innerText = "";
-    document.body.style.backgroundColor = "black";
+    document.body.dataset.phase = "done";
 
     if (!workoutCompleteBeeped) {
       beep(660, 700);
@@ -350,13 +501,13 @@ function tick() {
     lastSecond = remaining;
   }
 
-  const colors = {
-    "Work": "#28a745",
-    "Rest": "#dc3545",
-    "Set Break": "#007bff",
-    "Start Delay": "#6c757d"
+  const phaseKeys = {
+    "Work": "work",
+    "Rest": "rest",
+    "Set Break": "break",
+    "Start Delay": "delay"
   };
-  document.body.style.backgroundColor = colors[phase.type] || "black";
+  document.body.dataset.phase = phaseKeys[phase.type] || "done";
 
   document.getElementById("phase").innerText = phase.type;
   document.getElementById("phaseTime").innerText = fmt(remaining);
