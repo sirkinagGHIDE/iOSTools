@@ -138,6 +138,27 @@ input {
 /* ---------- Timer UI ---------- */
 #timer {
   display: none;
+  flex-direction: column;
+}
+
+/* Phone held upright: controls sit at the bottom of the screen as a 2x2 grid */
+@media (orientation: portrait) {
+  #timer {
+    min-height: calc(100vh - 40px);
+    min-height: calc(100dvh - 40px);
+  }
+  .controls {
+    margin-top: auto;
+    padding-top: 20px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .controls button {
+    margin: 0;
+    padding: 18px 10px;
+    font-size: 20px;
+  }
 }
 
 .big {
@@ -220,10 +241,12 @@ button:active {
   <div class="line" id="elapsed"></div>
   <div class="line" id="remaining"></div>
 
-  <button onclick="pauseResume()" id="pauseBtn">Pause</button>
-  <button onclick="resetTimer()">Reset</button>
-  <button onclick="skipPhase()">Skip Phase</button>
-  <button onclick="backToSetup()">New Workout</button>
+  <div class="controls">
+    <button onclick="pauseResume()" id="pauseBtn">Pause</button>
+    <button onclick="resetTimer()">Reset</button>
+    <button onclick="skipPhase()">Skip Phase</button>
+    <button onclick="backToSetup()">New Workout</button>
+  </div>
 </div>
 
 <script>
@@ -510,7 +533,7 @@ function startWorkout() {
   }
 
   document.getElementById("setup").style.display = "none";
-  document.getElementById("timer").style.display = "block";
+  document.getElementById("timer").style.display = "flex";
   document.getElementById("pauseBtn").innerText = "Pause";
 
   startTime = Date.now();
