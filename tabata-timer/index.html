@@ -2,112 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
-<meta name="theme-color" content="#0d0221"/>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Tabata Timer</title>
 <style>
-/* Look: synthwave. Night sky, a striped sun on a neon grid horizon, glowing
-   type. During a workout the whole screen floods with the phase colour
-   (bright at the top, deeper at the horizon), with the grid and sun on top:
-   green = work, red = rest, cyan = set break, amber = start delay, purple = done. */
-:root{
-  --pink:#ff2a6d; --cyan:#2de2e6; --green:#39ff8a; --amber:#f9c80e; --purple:#b026ff;
-  --text:#f5e9ff; --muted:#a58bc7;
-  --display:"Orbitron",-apple-system,BlinkMacSystemFont,sans-serif;
-}
-*, *::before, *::after { box-sizing: border-box; }
-
 body {
-  --ph: var(--pink);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   text-align: center;
   margin: 0;
   padding: 20px;
-  min-height: 100vh;
-  color: var(--text);
-  background:
-    radial-gradient(ellipse 150% 55% at 50% 100%, var(--ph), transparent 70%),
-    linear-gradient(180deg, #0d0221 0%, #1a0536 60%, #2b0a4a 100%);
-  background-color: #0d0221;
-  position: relative;
-  z-index: 0;              /* own stacking context so the sun and grid sit above the background */
-  overflow-x: hidden;
-}
-body[data-phase="work"]  { --ph: #14c96a; --phd: #04532c; }
-body[data-phase="rest"]  { --ph: #ff2a6d; --phd: #6e052b; }
-body[data-phase="break"] { --ph: #12b5d0; --phd: #053f5c; }
-body[data-phase="delay"] { --ph: #e0a800; --phd: #613700; }
-body[data-phase="done"]  { --ph: #b026ff; --phd: #330966; }
-
-/* flood the screen with the phase colour while the timer runs */
-body[data-phase] {
-  background: linear-gradient(180deg, var(--ph) 0%, var(--ph) 40%, var(--phd) 100%);
-  background-color: var(--ph);
-}
-body[data-phase]::before {
-  background:
-    repeating-linear-gradient(90deg, rgba(255,255,255,.8) 0 2px, transparent 2px 64px),
-    repeating-linear-gradient(0deg,  rgba(255,255,255,.8) 0 2px, transparent 2px 44px),
-    var(--phd);
-  opacity: .55;
-}
-body[data-phase]::after {
-  background: linear-gradient(180deg, #ffe45e 0%, #ff6c5c 60%, #ff38ba 100%);
-  opacity: .55;
-  filter: drop-shadow(0 0 30px rgba(255,228,94,.6));
+  transition: background-color 0.25s;
+  background-color: #111;
+  color: white;
+  box-sizing: border-box;
 }
 
-/* neon grid floor */
-body::before {
-  content: "";
-  position: fixed; left: -50%; right: -50%; bottom: 0; height: 30vh;
-  z-index: -1; pointer-events: none; opacity: .7;
-  background:
-    repeating-linear-gradient(90deg, var(--ph) 0 2px, transparent 2px 64px),
-    repeating-linear-gradient(0deg,  var(--ph) 0 2px, transparent 2px 44px),
-    #12032a;
-  transform: perspective(300px) rotateX(62deg);
-  transform-origin: bottom center;
-  -webkit-mask-image: linear-gradient(to top, #000 10%, transparent 95%);
-          mask-image: linear-gradient(to top, #000 10%, transparent 95%);
+*, *::before, *::after {
+  box-sizing: border-box;
 }
-/* striped sun on the horizon */
-body::after {
-  content: "";
-  position: fixed; left: 50%; bottom: 30vh;
-  width: min(78vw, 340px); aspect-ratio: 1;
-  transform: translate(-50%, 50%);
-  z-index: -2; pointer-events: none; border-radius: 50%; opacity: .5;
-  background: linear-gradient(180deg, #ffe45e 0%, var(--ph) 70%);
-  -webkit-mask-image: linear-gradient(180deg,#000 0 50%,transparent 50% 54%,#000 54% 62%,transparent 62% 66%,#000 66% 72%,transparent 72% 77%,#000 77% 82%,transparent 82% 88%,#000 88% 91%,transparent 91%);
-          mask-image: linear-gradient(180deg,#000 0 50%,transparent 50% 54%,#000 54% 62%,transparent 62% 66%,#000 66% 72%,transparent 72% 77%,#000 77% 82%,transparent 82% 88%,#000 88% 91%,transparent 91%);
-  filter: drop-shadow(0 0 30px var(--ph));
-}
-/* faint scanlines */
-html::after {
-  content: ""; position: fixed; inset: 0; z-index: 10; pointer-events: none;
-  background: repeating-linear-gradient(0deg, rgba(0,0,0,.14) 0 1px, transparent 1px 3px);
-}
-
-button {
-  font: 700 15px var(--display);
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  padding: 14px 10px;
-  margin: 0;
-  border-radius: 10px;
-  background: rgba(13,2,33,.75);
-  color: var(--cyan);
-  border: 2px solid var(--cyan);
-  box-shadow: 0 0 10px rgba(45,226,230,.45), inset 0 0 8px rgba(45,226,230,.2);
-  text-shadow: 0 0 6px rgba(45,226,230,.8);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-button:active { transform: scale(.97); background: rgba(45,226,230,.18); }
 
 /* ---------- Setup UI ---------- */
 #setup {
@@ -115,146 +26,188 @@ button:active { transform: scale(.97); background: rgba(45,226,230,.18); }
   flex-direction: column;
   justify-content: center;
   min-height: calc(100vh - 40px);
-  gap: 12px;
+  gap: 14px;
   max-width: 420px;
   margin: 0 auto;
 }
-.logo {
-  font: 900 46px/1 var(--display);
-  letter-spacing: .1em;
-  margin-bottom: 14px;
-  background: linear-gradient(180deg, #ffe45e 0%, #ff9e3d 40%, #ff38ba 75%, #b026ff 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 0 10px rgba(255,56,186,.7));
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
-.panel {
-  padding: 16px;
-  border-radius: 14px;
-  background: rgba(26,5,54,.78);
-  border: 1px solid rgba(255,56,186,.55);
-  box-shadow: 0 0 22px rgba(176,38,255,.35);
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+
+/* Default / Custom switch */
+.mode {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
 }
+.mode button {
+  flex: 1;
+  margin: 0;
+  font-size: 18px;
+  padding: 10px;
+}
+.mode button.on {
+  background: #28a745;
+  font-weight: 600;
+}
+
+/* Custom rounds */
+.round-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+}
+.round-row .rn {
+  flex: 1;
+  text-align: left;
+}
+.round-row input {
+  width: 72px;
+}
+.round-row input:disabled {
+  opacity: 0.4;
+}
+.round-row.head {
+  font-size: 13px;
+  color: #aaa;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.round-row.head .col {
+  width: 72px;
+  text-align: right;
+}
+.round-row .rm,
+.round-row .rmsp {
+  width: 36px;
+  flex: none;
+}
+.round-row .rm {
+  margin: 0;
+  padding: 4px 0;
+  font-size: 16px;
+  background: #333;
+  color: #ff6b6b;
+}
+.round-row .rm:disabled {
+  opacity: 0.25;
+}
+#addRound {
+  margin: 0;
+  background: #222;
+  border: 1px dashed #555;
+}
+.hint {
+  font-size: 14px;
+  color: #aaa;
+  text-align: left;
+}
+
 .setup-row {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  font-size: 18px;
-  padding: 7px 0;
+  font-size: 20px;
 }
-.setup-row.total {
-  font-family: var(--display);
-  padding-bottom: 12px; margin-bottom: 6px;
-  border-bottom: 1px solid rgba(255,56,186,.4);
-}
-.setup-row.total strong { color: #ff38ba; font-size: 14px; letter-spacing: .15em; text-shadow: 0 0 8px rgba(255,56,186,.7); }
-#setupRemaining { font-size: 26px; font-weight: 700; color: var(--cyan); text-shadow: 0 0 10px rgba(45,226,230,.8); }
 
 input {
-  width: 84px;
-  font: 700 20px var(--display);
+  width: 80px;
+  font-size: 20px;
   text-align: right;
-  background: rgba(13,2,33,.85);
-  color: #ffe45e;
-  border: 1px solid rgba(176,38,255,.7);
-  border-radius: 8px;
-  padding: 6px 10px;
-  outline: none;
-  -webkit-appearance: none;
+  background: #222;
+  color: white;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 4px 8px;
 }
-input::placeholder { color: rgba(255,228,94,.45); }
-input:focus { border-color: var(--cyan); box-shadow: 0 0 10px rgba(45,226,230,.6); }
 
 #startBtn {
-  margin-top: 22px;
+  margin-top: 30px;
   font-size: 22px;
-  padding: 16px;
-  letter-spacing: .3em;
-  color: #fff;
-  border: 0;
-  background: linear-gradient(90deg, #ff38ba, #ff6c5c 50%, #ffb43d);
-  box-shadow: 0 0 22px rgba(255,56,186,.7);
-  text-shadow: 0 1px 2px rgba(0,0,0,.35);
+  padding: 12px;
+  border-radius: 8px;
+  border: none;
+  background: #28a745;
+  color: white;
+  cursor: pointer;
 }
 
 /* ---------- Timer UI ---------- */
 #timer {
   display: none;
-  padding-bottom: 150px;
-}
-.big {
-  margin-top: 5vh;
-  font: 900 30px var(--display);
-  text-transform: uppercase;
-  letter-spacing: .25em;
-  padding-left: .25em;
-  color: #fff;
-  text-shadow: 0 0 10px rgba(255,255,255,.6), 3px 3px 0 rgba(13,2,33,.45);
-}
-.phaseTime {
-  font: 900 clamp(88px, 27vw, 200px)/1 var(--display);
-  margin: 4vh 0 3vh;
-  color: #fff;
-  text-shadow: 0 0 8px rgba(255,255,255,.8), 0 0 30px rgba(255,255,255,.35), 5px 5px 0 rgba(13,2,33,.4);
-  font-variant-numeric: tabular-nums;
-}
-.line {
-  font: 900 19px var(--display);
-  letter-spacing: .06em;
-  margin: 8px 0;
-  color: #fff;
-  text-shadow: 0 0 2px rgba(13,2,33,.6), 2px 2px 0 rgba(13,2,33,.55);
-}
-#roundSet {
-  font: 700 18px var(--display);
-  white-space: pre;
-}
-#roundSet:not(:empty) {
-  display: inline-block;
-  padding: 8px 14px;
-  margin-bottom: 8px;
-  border: 2px solid #fff;
-  border-radius: 10px;
-  background: rgba(13,2,33,.35);
-  box-shadow: 0 0 12px rgba(255,255,255,.5);
 }
 
-.controls {
-  position: fixed; left: 0; right: 0; bottom: 0;
-  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
-  max-width: 520px; margin: 0 auto;
-  padding: 12px 16px calc(env(safe-area-inset-bottom) + 14px);
+.big {
+  font-size: 32px;
+  font-weight: 600;
 }
-.controls button {
-  color: #fff;
-  border-color: rgba(255,255,255,.85);
-  background: rgba(13,2,33,.55);
-  box-shadow: 0 0 10px rgba(255,255,255,.3);
-  text-shadow: none;
+
+.phaseTime {
+  font-size: 56px;
+  font-weight: 700;
+  margin: 12px 0;
 }
-.controls button:active { background: rgba(13,2,33,.8); }
-#pauseBtn { color: #0d0221; background: #fff; border-color: #fff; box-shadow: 0 0 16px rgba(255,255,255,.7); }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.line {
+  font-size: 18px;
+  margin: 6px 0;
+}
+
+#roundSet {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+button {
+  margin: 8px;
+  font-size: 18px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: none;
+  background: #333;
+  color: white;
+  cursor: pointer;
+}
+
+button:active {
+  opacity: 0.7;
+}
 </style>
 </head>
 <body>
 
 <!-- ---------- Setup Screen ---------- -->
 <div id="setup">
-  <div class="logo">TABATA</div>
-  <div class="panel">
-    <div class="setup-row total">
-      <span><strong>TOTAL</strong></span>
-      <span id="setupRemaining">0:00</span>
-    </div>
+  <div class="mode">
+    <button id="modeDefault" type="button" onclick="setMode('default')">Default</button>
+    <button id="modeCustom" type="button" onclick="setMode('custom')">Custom</button>
+  </div>
 
+  <div class="setup-row">
+    <span><strong>Total Remaining</strong></span>
+    <span id="setupRemaining">0:00</span>
+  </div>
+
+  <!-- Default: every round is the same -->
+  <div class="fields" id="defaultFields">
     <div class="setup-row"><span>Work (s)</span><input id="work" placeholder="30" type="text" inputmode="numeric" pattern="[0-9]*"></div>
     <div class="setup-row"><span>Rest (s)</span><input id="rest" placeholder="15" type="text" inputmode="numeric" pattern="[0-9]*"></div>
     <div class="setup-row"><span>Rounds / Set</span><input id="rounds" placeholder="8" type="text" inputmode="numeric" pattern="[0-9]*"></div>
-    <div class="setup-row"><span>Sets</span><input id="sets" placeholder="3" type="text" inputmode="numeric" pattern="[0-9]*"></div>
-    <div class="setup-row"><span>Set Break (s)</span><input id="setBreak" placeholder="60" type="text" inputmode="numeric" pattern="[0-9]*"></div>
-    <div class="setup-row"><span>Start Delay (s)</span><input id="delay" placeholder="5" type="text" inputmode="numeric" pattern="[0-9]*"></div>
   </div>
+
+  <!-- Custom: each round has its own work and rest; the number of rows is the rounds per set -->
+  <div class="fields" id="customFields" style="display:none">
+    <div id="customList"></div>
+    <button id="addRound" type="button">+ Add round</button>
+    <div class="hint" id="customHint"></div>
+  </div>
+
+  <div class="setup-row"><span>Sets</span><input id="sets" placeholder="3" type="text" inputmode="numeric" pattern="[0-9]*"></div>
+  <div class="setup-row"><span>Set Break (s)</span><input id="setBreak" placeholder="60" type="text" inputmode="numeric" pattern="[0-9]*"></div>
+  <div class="setup-row"><span>Start Delay (s)</span><input id="delay" placeholder="5" type="text" inputmode="numeric" pattern="[0-9]*"></div>
 
   <button id="startBtn" onclick="startWorkout()">Start</button>
 </div>
@@ -267,12 +220,10 @@ input:focus { border-color: var(--cyan); box-shadow: 0 0 10px rgba(45,226,230,.6
   <div class="line" id="elapsed"></div>
   <div class="line" id="remaining"></div>
 
-  <div class="controls">
-    <button onclick="pauseResume()" id="pauseBtn">Pause</button>
-    <button onclick="resetTimer()">Reset</button>
-    <button onclick="skipPhase()">Skip Phase</button>
-    <button onclick="backToSetup()">New Workout</button>
-  </div>
+  <button onclick="pauseResume()" id="pauseBtn">Pause</button>
+  <button onclick="resetTimer()">Reset</button>
+  <button onclick="skipPhase()">Skip Phase</button>
+  <button onclick="backToSetup()">New Workout</button>
 </div>
 
 <script>
@@ -286,6 +237,8 @@ let currentPhaseIndex = 0;
 let lastSecond = null;
 let workoutCompleteBeeped = false;
 let tickInterval = null;
+let planRounds = 0;   // rounds per set of the running workout
+let planSets = 0;     // sets of the running workout
 
 // ---------- Audio ----------
 // Browsers block audio until a user gesture; audioCtx is created lazily on Start.
@@ -325,19 +278,133 @@ function fieldValue(id) {
   return Number(raw !== "" ? raw : el.placeholder);
 }
 
+// ---------- Default / Custom mode ----------
+// Custom rounds and the chosen mode are remembered on this device.
+const MODE_KEY = "tabata.mode";
+const CUSTOM_KEY = "tabata.customRounds";
+const CUSTOM_WORK_PH = "20";
+const CUSTOM_REST_PH = "10";
+
+let mode = localStorage.getItem(MODE_KEY) === "custom" ? "custom" : "default";
+let customRounds = loadCustomRounds();
+
+function loadCustomRounds() {
+  try {
+    const a = JSON.parse(localStorage.getItem(CUSTOM_KEY));
+    if (Array.isArray(a) && a.length) {
+      return a.map(r => ({ work: String(r.work ?? ""), rest: String(r.rest ?? "") }));
+    }
+  } catch (e) {}
+  return [
+    { work: CUSTOM_WORK_PH, rest: CUSTOM_REST_PH },
+    { work: CUSTOM_WORK_PH, rest: CUSTOM_REST_PH }
+  ];
+}
+function saveSettings() {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+    localStorage.setItem(CUSTOM_KEY, JSON.stringify(customRounds));
+  } catch (e) {}
+}
+
+function setMode(m) {
+  mode = m;
+  document.getElementById("modeDefault").classList.toggle("on", mode === "default");
+  document.getElementById("modeCustom").classList.toggle("on", mode === "custom");
+  document.getElementById("defaultFields").style.display = mode === "default" ? "flex" : "none";
+  document.getElementById("customFields").style.display = mode === "custom" ? "flex" : "none";
+  saveSettings();
+  updateSetupRemaining();
+}
+
+function renderCustomRounds() {
+  const n = customRounds.length;
+  let html =
+    '<div class="round-row head"><span class="rn"></span>' +
+    '<span class="col">Work (s)</span><span class="col">Rest (s)</span><span class="rmsp"></span></div>';
+  customRounds.forEach((r, i) => {
+    const last = i === n - 1;
+    html +=
+      '<div class="round-row">' +
+        '<span class="rn">Round ' + (i + 1) + '</span>' +
+        '<input data-i="' + i + '" data-k="work" value="' + r.work + '" placeholder="' + CUSTOM_WORK_PH + '" type="text" inputmode="numeric" pattern="[0-9]*">' +
+        (last
+          ? '<input value="" placeholder="—" disabled type="text">'
+          : '<input data-i="' + i + '" data-k="rest" value="' + r.rest + '" placeholder="' + CUSTOM_REST_PH + '" type="text" inputmode="numeric" pattern="[0-9]*">') +
+        '<button class="rm" type="button" data-rm="' + i + '"' + (n === 1 ? " disabled" : "") + ' aria-label="Remove round ' + (i + 1) + '">✕</button>' +
+      '</div>';
+  });
+  document.getElementById("customList").innerHTML = html;
+  document.getElementById("customHint").innerText =
+    n + " round" + (n === 1 ? "" : "s") + " per set. No rest after the last round: the set break (or the end) follows.";
+}
+
+const customList = document.getElementById("customList");
+customList.addEventListener("input", e => {
+  const el = e.target;
+  if (el.dataset.i == null) return;
+  const digitsOnly = el.value.replace(/[^0-9]/g, "");
+  if (digitsOnly !== el.value) el.value = digitsOnly;
+  customRounds[+el.dataset.i][el.dataset.k] = digitsOnly;
+  saveSettings();
+  updateSetupRemaining();
+});
+customList.addEventListener("click", e => {
+  const b = e.target.closest("[data-rm]");
+  if (!b || customRounds.length === 1) return;
+  customRounds.splice(+b.dataset.rm, 1);
+  renderCustomRounds();
+  saveSettings();
+  updateSetupRemaining();
+});
+document.getElementById("addRound").addEventListener("click", () => {
+  const prev = customRounds[customRounds.length - 1];
+  customRounds.push({ work: prev.work, rest: prev.rest });   // new round starts as a copy of the last one
+  renderCustomRounds();
+  saveSettings();
+  updateSetupRemaining();
+});
+
+// ---------- Plan: the rounds in one set, plus sets / break / delay ----------
+function num(v, ph) {
+  const raw = String(v).trim();
+  return Number(raw !== "" ? raw : ph);
+}
+function buildPlan() {
+  let rounds;
+  if (mode === "custom") {
+    rounds = customRounds.map(r => ({
+      work: num(r.work, CUSTOM_WORK_PH),
+      rest: num(r.rest, CUSTOM_REST_PH)
+    }));
+  } else {
+    const work = fieldValue("work");
+    const rest = fieldValue("rest");
+    rounds = [];
+    for (let i = 0; i < fieldValue("rounds"); i++) rounds.push({ work, rest });
+  }
+  return {
+    rounds,
+    sets: fieldValue("sets"),
+    setBreak: fieldValue("setBreak"),
+    delay: fieldValue("delay")
+  };
+}
+
 // ---------- Live Remaining (Setup) ----------
 function updateSetupRemaining() {
-  const work = fieldValue("work");
-  const rest = fieldValue("rest");
-  const rounds = fieldValue("rounds");
-  const sets = fieldValue("sets");
-  const setBreak = fieldValue("setBreak");
-  const delay = fieldValue("delay");
+  const plan = buildPlan();
+  const n = plan.rounds.length;
+  let perSet = 0;
+  plan.rounds.forEach((r, i) => {
+    perSet += r.work;
+    if (i < n - 1) perSet += r.rest;    // no rest after the last round of a set
+  });
 
   let total =
-    delay +
-    sets * (rounds * work + (rounds - 1) * rest) +
-    (sets - 1) * setBreak;
+    plan.delay +
+    plan.sets * perSet +
+    Math.max(0, plan.sets - 1) * plan.setBreak;
 
   document.getElementById("setupRemaining").innerText = fmt(total);
 }
@@ -351,7 +418,8 @@ function updateSetupRemaining() {
   });
 });
 
-updateSetupRemaining();
+renderCustomRounds();
+setMode(mode);
 
 // ---------- Controls ----------
 function pauseResume() {
@@ -394,19 +462,20 @@ function backToSetup() {
   tickInterval = null;
   document.getElementById("timer").style.display = "none";
   document.getElementById("setup").style.display = "flex";
-  delete document.body.dataset.phase;
+  document.body.style.backgroundColor = "#111";
 }
 
 // ---------- Start ----------
 function startWorkout() {
   ensureAudio();
 
-  const workSec = fieldValue("work");
-  const restSec = fieldValue("rest");
-  const roundsPerSet = fieldValue("rounds");
-  const totalSets = fieldValue("sets");
-  const setBreakSec = fieldValue("setBreak");
-  const startDelaySec = fieldValue("delay");
+  const plan = buildPlan();
+  const roundsPerSet = plan.rounds.length;
+  const totalSets = plan.sets;
+  const setBreakSec = plan.setBreak;
+  const startDelaySec = plan.delay;
+  planRounds = roundsPerSet;
+  planSets = totalSets;
 
   timeline = [];
   totalDuration = 0;
@@ -424,10 +493,12 @@ function startWorkout() {
 
   for (let set = 1; set <= totalSets; set++) {
     for (let round = 1; round <= roundsPerSet; round++) {
+      const { work: workSec, rest: restSec } = plan.rounds[round - 1];
       timeline.push({ type: "Work", set, round, duration: workSec });
       totalDuration += workSec;
 
-      if (round < roundsPerSet) {
+      // no rest after the last round; a 0-second rest is skipped
+      if (round < roundsPerSet && restSec > 0) {
         timeline.push({ type: "Rest", set, round, duration: restSec });
         totalDuration += restSec;
       }
@@ -473,7 +544,7 @@ function tick() {
     document.getElementById("phase").innerText = "Workout Complete";
     document.getElementById("phaseTime").innerText = "";
     document.getElementById("roundSet").innerText = "";
-    document.body.dataset.phase = "done";
+    document.body.style.backgroundColor = "black";
 
     if (!workoutCompleteBeeped) {
       beep(660, 700);
@@ -491,21 +562,21 @@ function tick() {
     lastSecond = remaining;
   }
 
-  const phaseKeys = {
-    "Work": "work",
-    "Rest": "rest",
-    "Set Break": "break",
-    "Start Delay": "delay"
+  const colors = {
+    "Work": "#28a745",
+    "Rest": "#dc3545",
+    "Set Break": "#007bff",
+    "Start Delay": "#6c757d"
   };
-  document.body.dataset.phase = phaseKeys[phase.type] || "done";
+  document.body.style.backgroundColor = colors[phase.type] || "black";
 
   document.getElementById("phase").innerText = phase.type;
   document.getElementById("phaseTime").innerText = fmt(remaining);
 
   document.getElementById("roundSet").innerText =
     phase.round
-      ? "Round: " + phase.round + " / " + fieldValue("rounds") +
-        "    Set: " + phase.set + " / " + fieldValue("sets")
+      ? "Round: " + phase.round + " / " + planRounds +
+        "    Set: " + phase.set + " / " + planSets
       : "";
 
   const totalElapsed =
