@@ -5,151 +5,154 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Plumb Line</title>
 <meta name="description" content="Lay out wall dimensions, item size and hole spacing to get exact mounting heights and offsets, to scale.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<meta name="theme-color" content="#000000">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap">
 <style>
+  /* Machinist's instrument: black body, one hot accent (safety orange), greys for everything else. */
   :root{
-    color-scheme: light dark;
-    --paper:#eef1f3;
-    --panel:#ffffff;
-    --panel-2:#f5f7f8;
-    --ink:#1b2430;
-    --ink-soft:#54606f;
-    --line:#c8d0d8;
-    --accent:#d9540c;
-    --accent-ink:#ffffff;
-    --accent-soft:#d9540c22;
-    --teal:#2e7d74;
-    --teal-soft:#2e7d7422;
-    --holedim:#3457c9;
-    --stud:#a9783f;
-    --warn:#b3261e;
-    --warn-soft:#b3261e14;
-    --focus:#2e7d74;
-  }
-  @media (prefers-color-scheme: dark){
-    :root:not([data-theme="light"]){
-      --paper:#12161b;
-      --panel:#1b2129;
-      --panel-2:#20272f;
-      --ink:#e7ebee;
-      --ink-soft:#a3aebb;
-      --line:#333d48;
-      --accent:#ff8a4c;
-      --accent-ink:#171008;
-      --accent-soft:#ff8a4c2a;
-      --teal:#5cc2b3;
-      --teal-soft:#5cc2b322;
-      --holedim:#8fa6ff;
-      --stud:#c99a63;
-      --warn:#ff7a70;
-      --warn-soft:#ff7a701c;
-      --focus:#5cc2b3;
-    }
-  }
-  :root[data-theme="dark"]{
-    --paper:#12161b;
-    --panel:#1b2129;
-    --panel-2:#20272f;
-    --ink:#e7ebee;
-    --ink-soft:#a3aebb;
-    --line:#333d48;
-    --accent:#ff8a4c;
-    --accent-ink:#171008;
-    --accent-soft:#ff8a4c2a;
-    --teal:#5cc2b3;
-    --teal-soft:#5cc2b322;
-    --holedim:#8fa6ff;
-    --stud:#c99a63;
-    --warn:#ff7a70;
-    --warn-soft:#ff7a701c;
-    --focus:#5cc2b3;
+    color-scheme: dark;
+    --paper:#000000;
+    --panel:#070707;
+    --panel-2:#0d0d0d;
+    --ink:#ececec;
+    --ink-soft:#8c8c8c;
+    --ink-faint:#4d4d4d;
+    --line:#242424;
+    --line-hi:#3a3a3a;
+    --accent:#ff6a00;
+    --accent-ink:#000000;
+    --accent-soft:rgba(255,106,0,.10);
+    --accent-glow:rgba(255,106,0,.35);
+    --focus:#ff6a00;
+    --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+    --sans:"IBM Plex Sans",system-ui,sans-serif;
+    /* dial-indicator graduations: minor every 4px, major every 40px */
+    --ticks:
+      repeating-linear-gradient(90deg, var(--ink-soft) 0 1px, transparent 1px 40px) left bottom / 100% 9px no-repeat,
+      repeating-linear-gradient(90deg, var(--ink-faint) 0 1px, transparent 1px 4px) left bottom / 100% 4px no-repeat;
   }
   *{box-sizing:border-box;}
+  [hidden]{display:none !important;}
   html,body{margin:0;}
-  body{background:var(--paper);color:var(--ink);font-family:"IBM Plex Sans",system-ui,sans-serif;}
+  body{background:var(--paper);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;}
+  ::selection{background:var(--accent);color:var(--accent-ink);}
   .app{max-width:1240px;margin:0 auto;padding:28px 16px 56px;}
-  .masthead{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px 20px;margin-bottom:10px;}
-  .masthead h1{font-size:26px;margin:0;letter-spacing:.01em;}
+
+  /* masthead */
+  .masthead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 20px;margin-bottom:6px;}
+  .brand{display:flex;align-items:center;gap:14px;}
+  .brand svg{width:54px;height:54px;flex:0 0 auto;}
+  .masthead h1{font-family:var(--mono);font-size:22px;font-weight:600;margin:0;letter-spacing:.18em;text-transform:uppercase;}
   .masthead h1 span{color:var(--accent);}
-  .masthead p{margin:2px 0 0;color:var(--ink-soft);font-size:13.5px;max-width:46ch;}
-  .layout{display:grid;grid-template-columns:340px 1fr;gap:20px;align-items:start;}
+  .masthead p{margin:3px 0 0;color:var(--ink-soft);font-size:12.5px;max-width:52ch;}
+  .scale-strip{height:9px;background:var(--ticks);margin:10px 0 8px;opacity:.9;}
+
+  .layout{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start;}
   @media (max-width:860px){.layout{grid-template-columns:1fr;}}
-  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;}
-  .form-panel{padding:20px;display:flex;flex-direction:column;gap:22px;}
-  section.group h2{font-size:11px;text-transform:uppercase;letter-spacing:.11em;color:var(--ink-soft);margin:0 0 10px;font-weight:600;}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:2px;position:relative;}
+  /* registration corners */
+  .panel::before,.panel::after{content:"";position:absolute;width:9px;height:9px;pointer-events:none;}
+  .panel::before{top:-1px;left:-1px;border-top:1px solid var(--accent);border-left:1px solid var(--accent);}
+  .panel::after{bottom:-1px;right:-1px;border-bottom:1px solid var(--accent);border-right:1px solid var(--accent);}
+
+  .form-panel{padding:20px;display:flex;flex-direction:column;gap:24px;counter-reset:grp;}
+  section.group h2{
+    font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.16em;
+    color:var(--ink-soft);margin:0 0 12px;font-weight:500;padding-bottom:7px;
+    background:var(--ticks);background-size:100% 5px,100% 3px;
+  }
+  section.group h2::before{counter-increment:grp;content:counter(grp,decimal-leading-zero) "  ";color:var(--accent);}
   .row{display:flex;gap:10px;}
   .row + .row{margin-top:10px;}
-  .field{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0;}
-  .field label{font-size:12px;color:var(--ink-soft);}
-  .field .unit-tag{color:var(--ink-soft);font-weight:400;}
+  .field{flex:1;display:flex;flex-direction:column;gap:5px;min-width:0;}
+  .field label{font-size:11.5px;color:var(--ink-soft);}
+  .field .unit-tag{color:var(--ink-faint);font-family:var(--mono);font-size:10.5px;}
   input[type=text],select{
-    width:100%;font:inherit;font-family:"IBM Plex Mono",monospace;font-size:13.5px;
-    background:var(--panel-2);border:1px solid var(--line);border-radius:8px;
+    width:100%;font:inherit;font-family:var(--mono);font-size:14px;font-variant-numeric:tabular-nums;
+    background:#000;border:1px solid var(--line-hi);border-radius:2px;
     padding:8px 9px;color:var(--ink);
+    transition:border-color .12s, box-shadow .12s;
   }
-  input.text-field{font-family:"IBM Plex Sans",system-ui,sans-serif;}
-  select{font-family:"IBM Plex Sans",system-ui,sans-serif;}
-  input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:1px;}
+  input[type=text]:hover,select:hover{border-color:#555;}
+  input.text-field{font-family:var(--sans);}
+  select{font-family:var(--sans);font-size:13px;}
+  input:focus,select:focus{outline:none;}
+  input:focus-visible,select:focus-visible{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent), 0 0 12px -2px var(--accent-glow);}
+  button:focus-visible{outline:1px solid var(--accent);outline-offset:2px;}
   .unit-select{display:flex;align-items:center;gap:8px;}
+  .unit-select label{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-soft);}
   .unit-select select{width:auto;flex:0 0 auto;}
-  .unit-hint{font-size:11px;color:var(--ink-soft);margin:6px 0 16px;line-height:1.4;}
-  .hint{font-size:11.5px;color:var(--ink-soft);margin:2px 0 0;line-height:1.4;}
+  .unit-hint{font-size:11px;color:var(--ink-soft);margin:0 0 14px;line-height:1.45;}
+  .unit-hint code{font-family:var(--mono);color:var(--accent);}
+  .hint{font-size:11px;color:var(--ink-soft);margin:2px 0 0;line-height:1.45;}
   .pattern-fields{display:flex;flex-direction:column;gap:10px;margin-top:10px;}
   .holes-table{display:flex;flex-direction:column;gap:10px;margin-top:10px;}
-  .hole-row{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;}
+  .hole-row{border:1px solid var(--line);border-left:2px solid var(--accent);border-radius:2px;padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--panel-2);}
   .hole-row-head{display:flex;align-items:center;justify-content:space-between;}
-  .hole-tag{font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:600;color:var(--accent);}
+  .hole-tag{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);}
   .hole-row .field{flex:1;}
-  .rm-hole{flex:0 0 auto;width:28px;height:28px;border-radius:7px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink-soft);font-size:15px;cursor:pointer;line-height:1;}
-  .rm-hole:hover{color:var(--warn);border-color:var(--warn);}
-  .btn{appearance:none;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);font:inherit;font-size:12.5px;font-weight:500;padding:8px 12px;border-radius:8px;cursor:pointer;}
-  .btn:hover{border-color:var(--ink-soft);}
+  .rm-hole{flex:0 0 auto;width:26px;height:26px;border-radius:2px;border:1px solid var(--line-hi);background:#000;color:var(--ink-soft);font-size:15px;cursor:pointer;line-height:1;}
+  .rm-hole:hover{color:var(--accent);border-color:var(--accent);}
+  .btn{appearance:none;border:1px solid var(--line-hi);background:#000;color:var(--ink);font:inherit;font-family:var(--mono);font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;font-weight:500;padding:9px 12px;border-radius:2px;cursor:pointer;}
+  .btn:hover{border-color:var(--accent);color:var(--accent);}
   .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);}
-  .btn.primary:hover{filter:brightness(1.06);}
-  .btn.ghost{background:transparent;}
-  .checkline{display:flex;align-items:center;gap:8px;font-size:13px;}
-  .checkline input{width:auto;}
+  .btn.ghost{background:transparent;border-style:dashed;}
+  .checkline{display:flex;align-items:center;gap:8px;font-size:12.5px;}
+  .checkline input{width:auto;accent-color:var(--accent);}
   .stud-group{margin-top:10px;display:flex;flex-direction:column;gap:10px;}
+
   .diagram-panel{padding:20px;display:flex;flex-direction:column;gap:16px;min-width:0;}
   .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
-  .stat{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;}
-  .stat .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-soft);}
-  .stat .v{font-family:"IBM Plex Mono",monospace;font-size:18px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums;}
-  .warning{display:none;background:var(--warn-soft);border:1px solid var(--warn);color:var(--warn);border-radius:10px;padding:10px 13px;font-size:13px;line-height:1.5;}
+  .stat{background:#000;border:1px solid var(--line);border-radius:2px;padding:10px 12px 14px;position:relative;}
+  .stat::after{content:"";position:absolute;left:12px;right:12px;bottom:4px;height:7px;background:var(--ticks);background-size:100% 7px,100% 3px;opacity:.75;}
+  .stat .k{font-family:var(--mono);font-size:9.5px;text-transform:uppercase;letter-spacing:.14em;color:var(--ink-soft);}
+  .stat .v{font-family:var(--mono);font-size:24px;font-weight:500;margin-top:4px;font-variant-numeric:tabular-nums slashed-zero;color:var(--accent);text-shadow:0 0 14px var(--accent-glow);letter-spacing:.02em;}
+  @media (max-width:520px){.stat .v{font-size:18px;}}
+  .warning{display:none;position:relative;background:#000;border:1px solid var(--accent);color:var(--ink);border-radius:2px;padding:10px 13px 10px 24px;font-size:12.5px;line-height:1.5;}
+  .warning::before{content:"";position:absolute;left:0;top:0;bottom:0;width:10px;background:repeating-linear-gradient(-45deg,var(--accent) 0 5px,#000 5px 10px);}
+  .warning strong{color:var(--accent);font-family:var(--mono);font-weight:600;text-transform:uppercase;letter-spacing:.1em;font-size:11px;}
   .warning.show{display:block;}
-  .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:11.5px;color:var(--ink-soft);}
-  .legend span{display:inline-flex;align-items:center;gap:6px;}
-  .legend i{width:14px;height:3px;border-radius:2px;display:inline-block;}
-  .diagram-wrap{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:8px;overflow-x:auto;}
-  svg#diagram{width:100%;height:auto;display:block;min-width:560px;}
+  .legend{display:flex;flex-wrap:wrap;gap:16px;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft);}
+  .legend span{display:inline-flex;align-items:center;gap:7px;}
+  .legend i{width:16px;height:0;border-top:2px solid;display:inline-block;}
+  .diagram-wrap{background:#000;border:1px solid var(--line);border-radius:2px;padding:8px;overflow-x:auto;}
+  svg#diagram{width:100%;height:auto;display:block;min-width:560px;font-family:var(--mono);}
   .spec{border-top:1px solid var(--line);padding-top:14px;}
-  .spec h2{font-size:11px;text-transform:uppercase;letter-spacing:.11em;color:var(--ink-soft);margin:0 0 10px;font-weight:600;}
-  table.spec-table{width:100%;border-collapse:collapse;font-family:"IBM Plex Mono",monospace;font-size:12.5px;}
-  table.spec-table th{text-align:right;font-family:"IBM Plex Sans",sans-serif;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-soft);font-weight:600;padding:0 8px 6px;border-bottom:1px solid var(--line);}
+  .spec h2{font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.16em;color:var(--ink-soft);margin:0 0 10px;font-weight:500;}
+  .spec h2::before{content:"// ";color:var(--accent);}
+  table.spec-table{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:13px;}
+  table.spec-table th{text-align:right;font-family:var(--mono);font-size:9.5px;text-transform:uppercase;letter-spacing:.12em;color:var(--ink-soft);font-weight:500;padding:0 8px 7px;border-bottom:1px solid var(--line-hi);}
   table.spec-table th:first-child,table.spec-table td:first-child{text-align:left;}
-  table.spec-table td{text-align:right;padding:7px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  table.spec-table td{text-align:right;padding:8px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums slashed-zero;white-space:nowrap;color:var(--ink);}
+  table.spec-table tr.hole td:not(.tag){color:var(--accent);}
+  table.spec-table tr:hover td{background:var(--panel-2);}
   table.spec-table tr:last-child td{border-bottom:none;}
-  table.spec-table td.tag{font-family:"IBM Plex Sans",sans-serif;font-weight:600;color:var(--ink);white-space:nowrap;}
-  table.spec-table td.tag .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--holedim);margin-right:7px;}
-  .example-note{font-size:11.5px;color:var(--ink-soft);background:var(--teal-soft);border:1px solid var(--teal);border-radius:8px;padding:7px 10px;}
-  footer.credit{margin-top:18px;text-align:center;color:var(--ink-soft);font-size:11px;}
+  table.spec-table td.tag{font-family:var(--mono);font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;font-weight:500;color:var(--ink);white-space:nowrap;}
+  table.spec-table td.tag .dot{display:inline-block;width:7px;height:7px;background:var(--accent);margin-right:8px;transform:rotate(45deg);}
+  .example-note{font-size:11.5px;color:var(--ink-soft);background:transparent;border:1px dashed var(--line-hi);border-radius:2px;padding:7px 10px;}
+  .example-note::before{content:"SAMPLE  ";font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--accent);}
+  footer.credit{margin-top:22px;text-align:center;color:var(--ink-faint);font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;}
 </style>
 </head>
 <body>
 <div class="app">
   <div class="masthead">
-    <div>
-      <h1>Plumb<span>Line</span></h1>
-      <p>Lay out wall dimensions, item size and hole spacing to get exact mounting heights and offsets, to scale.</p>
+    <div class="brand">
+      <svg id="dialLogo" viewBox="0 0 100 100" aria-hidden="true"></svg>
+      <div>
+        <h1>Plumb<span>·</span>Line</h1>
+        <p>Lay out wall dimensions, item size and hole spacing to get exact mounting heights and offsets, to scale.</p>
+      </div>
     </div>
     <div class="unit-select">
-      <label for="unit" style="font-size:12px;color:var(--ink-soft);">Units</label>
+      <label for="unit">Units</label>
       <select id="unit">
         <option value="in" selected>inches</option>
         <option value="mm">millimeters</option>
       </select>
     </div>
   </div>
+  <div class="scale-strip" aria-hidden="true"></div>
   <p class="unit-hint">Inches accept fractions — try <code>34 1/2</code> or <code>3/4</code> — snapped to the nearest 1/16&Prime;. Switching units converts every field automatically.</p>
 
   <div id="exampleNote" class="example-note" style="margin-bottom:16px;">Showing a sample layout — a floating shelf. Edit any field to switch it to your own wall and hardware.</div>
@@ -314,9 +317,9 @@
         <svg id="diagram" viewBox="0 0 900 660" xmlns="http://www.w3.org/2000/svg"></svg>
       </div>
       <div class="legend">
-        <span><i style="background:var(--teal);"></i> Item edges</span>
-        <span><i style="background:var(--holedim);"></i> Hole positions</span>
-        <span><i style="background:var(--stud);"></i> Studs</span>
+        <span><i style="border-color:var(--ink);"></i> Item edges</span>
+        <span><i style="border-color:var(--accent);"></i> Hole positions</span>
+        <span><i style="border-color:var(--ink-faint);border-top-style:dashed;"></i> Studs</span>
       </div>
       <div class="spec">
         <h2>Mounting spec</h2>
@@ -598,16 +601,46 @@
 
     // ---- spec table ----
     var rows = "";
-    rows += '<tr><td class="tag"><span class="dot" style="background:var(--teal);"></span>' + esc(name) + ' edges</td>' +
+    rows += '<tr class="edges"><td class="tag"><span class="dot" style="background:var(--ink);"></span>' + esc(name) + ' edges</td>' +
       "<td>" + fmtDisp(productLeft) + "</td><td>" + fmtDisp(W-productRight) + "</td><td>" + fmtDisp(productBottom) + "</td><td>" + fmtDisp(H-productTop) + "</td></tr>";
     holes.forEach(function(h){
-      rows += '<tr><td class="tag"><span class="dot"></span>Hole ' + h.idx + "</td>" +
+      rows += '<tr class="hole"><td class="tag"><span class="dot"></span>Hole ' + h.idx + "</td>" +
         "<td>" + fmtDisp(h.fromLeft) + "</td><td>" + fmtDisp(h.fromRight) + "</td><td>" + fmtDisp(h.fromFloor) + "</td><td>" + fmtDisp(h.fromCeiling) + "</td></tr>";
     });
     $("specTable").innerHTML =
       "<tr><th>Point</th><th>From left wall</th><th>From right wall</th><th>From floor (AFF)</th><th>From ceiling</th></tr>" + rows;
 
     drawDiagram(W, H, Pw, Ph, productLeft, productRight, productBottom, productTop, holes, name);
+    setDial(H > 0 ? (productBottom + Ph/2) / H : 0);
+  }
+
+  // ---- dial-indicator logo: needle reads item center height as a fraction of wall height ----
+  var DIAL_START = -135, DIAL_SWEEP = 270;
+  function buildDial(){
+    var out = [];
+    out.push(svgEl("circle",{cx:50,cy:50,r:47,fill:"#000",stroke:"var(--line-hi)","stroke-width":1.5}));
+    for(var i = 0; i <= 100; i++){
+      var a = (DIAL_START + DIAL_SWEEP*i/100) * Math.PI/180;
+      var major = i % 10 === 0, mid = i % 5 === 0;
+      var r1 = 44, r2 = major ? 35 : (mid ? 38.5 : 41);
+      out.push(svgEl("line",{
+        x1:(50 + r1*Math.sin(a)).toFixed(2), y1:(50 - r1*Math.cos(a)).toFixed(2),
+        x2:(50 + r2*Math.sin(a)).toFixed(2), y2:(50 - r2*Math.cos(a)).toFixed(2),
+        stroke: major ? "var(--ink)" : "var(--ink-faint)", "stroke-width": major ? 1.3 : 0.6
+      }));
+    }
+    out.push('<g id="dialNeedle" style="transform-origin:50px 50px;transition:transform .35s cubic-bezier(.3,1.6,.5,1);">' +
+      svgEl("line",{x1:50,y1:58,x2:50,y2:12,stroke:"var(--accent)","stroke-width":1.6,"stroke-linecap":"round"}) + "</g>");
+    out.push(svgEl("circle",{cx:50,cy:50,r:4,fill:"var(--accent)"}));
+    out.push(svgEl("circle",{cx:50,cy:50,r:1.5,fill:"#000"}));
+    $("dialLogo").innerHTML = out.join("");
+  }
+  function setDial(frac){
+    var n = document.getElementById("dialNeedle");
+    if(!n) return;
+    if(!isFinite(frac)) frac = 0;
+    frac = Math.max(0, Math.min(1, frac));
+    n.style.transform = "rotate(" + (DIAL_START + DIAL_SWEEP*frac) + "deg)";
   }
 
   function drawDiagram(W, H, Pw, Ph, pLeft, pRight, pBottom, pTop, holes, name){
@@ -632,35 +665,76 @@
     function sx(xFromLeft){ return wallLeftX + xFromLeft*scale; }
     function sy(yFromFloor){ return wallBottomY - yFromFloor*scale; }
 
-    var ink = "var(--ink)", inkSoft="var(--ink-soft)", line="var(--line)",
-        teal="var(--teal)", accent="var(--accent)", holedim="var(--holedim)", stud="var(--stud)";
+    var ink = "var(--ink)", inkSoft="var(--ink-soft)", inkFaint="var(--ink-faint)", line="var(--line-hi)",
+        accent="var(--accent)", edgeDim="var(--ink)", holedim="var(--accent)", stud="#5c5c5c";
     var out = [];
 
     function chipCenter(cx,cy,text,color){
       var w = Math.max(46, text.length*6.3+12);
-      out.push(svgEl("rect",{x:cx-w/2,y:cy-9,width:w,height:15,fill:"var(--panel)",rx:3}));
-      out.push(svgEl("text",{x:cx,y:cy+3,"text-anchor":"middle","font-size":10.5,fill:color,"font-family":"IBM Plex Mono, monospace","font-weight":600}, esc(text)));
+      out.push(svgEl("rect",{x:cx-w/2,y:cy-9,width:w,height:15,fill:"#000",rx:1}));
+      out.push(svgEl("text",{x:cx,y:cy+3,"text-anchor":"middle","font-size":10.5,fill:color,"font-weight":500}, esc(text)));
     }
     function chipEnd(endX,cy,text,color){
       var w = Math.max(40, text.length*6.3+12);
-      out.push(svgEl("rect",{x:endX-w,y:cy-9,width:w,height:15,fill:"var(--panel)",rx:3}));
-      out.push(svgEl("text",{x:endX-6,y:cy+3,"text-anchor":"end","font-size":10.5,fill:color,"font-family":"IBM Plex Mono, monospace","font-weight":600}, esc(text)));
+      out.push(svgEl("rect",{x:endX-w,y:cy-9,width:w,height:15,fill:"#000",rx:1}));
+      out.push(svgEl("text",{x:endX-6,y:cy+3,"text-anchor":"end","font-size":10.5,fill:color,"font-weight":500}, esc(text)));
     }
     function hDim(x1,x2,y,text,color){
-      out.push(svgEl("line",{x1:x1,y1:y-5,x2:x1,y2:y+5,stroke:color,"stroke-width":1.3}));
-      out.push(svgEl("line",{x1:x2,y1:y-5,x2:x2,y2:y+5,stroke:color,"stroke-width":1.3}));
-      out.push(svgEl("line",{x1:x1,y1:y,x2:x2,y2:y,stroke:color,"stroke-width":1.3}));
+      out.push(svgEl("line",{x1:x1,y1:y-5,x2:x1,y2:y+5,stroke:color,"stroke-width":1}));
+      out.push(svgEl("line",{x1:x2,y1:y-5,x2:x2,y2:y+5,stroke:color,"stroke-width":1}));
+      out.push(svgEl("line",{x1:x1,y1:y,x2:x2,y2:y,stroke:color,"stroke-width":1}));
       chipCenter((x1+x2)/2, y-11, text, color);
     }
     function vDim(y1,y2,x,text,color){
-      out.push(svgEl("line",{x1:x-5,y1:y1,x2:x+5,y2:y1,stroke:color,"stroke-width":1.3}));
-      out.push(svgEl("line",{x1:x-5,y1:y2,x2:x+5,y2:y2,stroke:color,"stroke-width":1.3}));
-      out.push(svgEl("line",{x1:x,y1:y1,x2:x,y2:y2,stroke:color,"stroke-width":1.3}));
+      out.push(svgEl("line",{x1:x-5,y1:y1,x2:x+5,y2:y1,stroke:color,"stroke-width":1}));
+      out.push(svgEl("line",{x1:x-5,y1:y2,x2:x+5,y2:y2,stroke:color,"stroke-width":1}));
+      out.push(svgEl("line",{x1:x,y1:y1,x2:x,y2:y2,stroke:color,"stroke-width":1}));
       chipEnd(x-4, (y1+y2)/2, text, color);
     }
 
+    // defs: item hatch
+    out.push('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+      svgEl("line",{x1:0,y1:0,x2:0,y2:6,stroke:"var(--accent)","stroke-width":1,opacity:0.22}) + '</pattern></defs>');
+
     // wall
-    out.push(svgEl("rect",{x:wallLeftX,y:wallTopY,width:wallPxW,height:wallPxH,fill:"none",stroke:line,"stroke-width":1.5}));
+    out.push(svgEl("rect",{x:wallLeftX,y:wallTopY,width:wallPxW,height:wallPxH,fill:"none",stroke:line,"stroke-width":1}));
+
+    // dial-indicator graduations along floor (x) and left wall (y), in display units
+    drawRulers();
+    function drawRulers(){
+      var unit = getUnit();
+      var f = unit === "mm" ? 25.4 : 1;           // display units per inch
+      var pxPerU = scale / f;
+      var steps = unit === "mm"
+        ? [1,5,10,50,100,500,1000,5000,10000]
+        : [0.0625,0.125,0.25,0.5,1,2,6,12,24,48,96,192,384];
+      function pick(minPx){
+        for(var i=0;i<steps.length;i++){ if(steps[i]*pxPerU >= minPx) return steps[i]; }
+        return steps[steps.length-1];
+      }
+      var minor = pick(4), mid = pick(14), major = pick(52);
+      function onStep(v, st){ var q = v/st; return Math.abs(q - Math.round(q)) < 1e-6; }
+      function lbl(v){ return unit === "mm" ? String(Math.round(v)) : formatLength(v, "in"); }
+      var lenX = W*f, lenY = H*f, i, v, t, isMaj, isMid, tl, guard;
+      // floor ruler, ticks rising into the wall
+      for(i=0, guard=0; (v = i*minor) <= lenX + 1e-6 && guard < 3000; i++, guard++){
+        isMaj = onStep(v, major); isMid = onStep(v, mid);
+        tl = isMaj ? 10 : (isMid ? 6 : 3);
+        t = wallLeftX + v*pxPerU;
+        out.push(svgEl("line",{x1:t,y1:wallBottomY,x2:t,y2:wallBottomY-tl,stroke:isMaj?inkSoft:inkFaint,"stroke-width":isMaj?1:0.7}));
+        if(isMaj && v > 0 && v < lenX - 1e-6)
+          out.push(svgEl("text",{x:t,y:wallBottomY-14,"text-anchor":"middle","font-size":8.5,fill:inkSoft}, esc(lbl(v))));
+      }
+      // left-wall ruler, ticks running into the wall
+      for(i=0, guard=0; (v = i*minor) <= lenY + 1e-6 && guard < 3000; i++, guard++){
+        isMaj = onStep(v, major); isMid = onStep(v, mid);
+        tl = isMaj ? 10 : (isMid ? 6 : 3);
+        t = wallBottomY - v*pxPerU;
+        out.push(svgEl("line",{x1:wallLeftX,y1:t,x2:wallLeftX+tl,y2:t,stroke:isMaj?inkSoft:inkFaint,"stroke-width":isMaj?1:0.7}));
+        if(isMaj && v > 0 && v < lenY - 1e-6)
+          out.push(svgEl("text",{x:wallLeftX+14,y:t+3,"font-size":8.5,fill:inkSoft}, esc(lbl(v))));
+      }
+    }
 
     // studs
     if($("showStuds").checked){
@@ -675,45 +749,51 @@
           var xc = Math.max(0, Math.min(x, W));
           var isRef = Math.abs(xc - refXLeft) < 0.01;
           var xs = sx(xc);
-          out.push(svgEl("line",{x1:xs,y1:wallTopY,x2:xs,y2:wallBottomY,stroke:stud,"stroke-width":isRef?2:1.1,"stroke-dasharray":isRef?"":"5 5",opacity:isRef?0.95:0.6}));
+          out.push(svgEl("line",{x1:xs,y1:wallTopY,x2:xs,y2:wallBottomY,stroke:stud,"stroke-width":isRef?2:1.1,"stroke-dasharray":isRef?"":"4 4",opacity:isRef?1:0.8}));
           if(isRef){
             out.push(svgEl("circle",{cx:xs,cy:wallBottomY+10,r:3,fill:stud}));
-            out.push(svgEl("text",{x:xs,y:wallBottomY+22,"text-anchor":"middle","font-size":9.5,fill:stud,"font-weight":600,"letter-spacing":"0.5px"}, "REF"));
+            out.push(svgEl("text",{x:xs,y:wallBottomY+22,"text-anchor":"middle","font-size":9.5,fill:inkSoft,"font-weight":600,"letter-spacing":"0.5px"}, "REF"));
           }
         }
-        out.push(svgEl("text",{x:wallLeftX+6,y:wallTopY+16,"font-size":10.5,fill:stud,"font-family":"IBM Plex Mono, monospace"}, esc(fmtDisp(spacing)+" O.C. studs")));
+        out.push(svgEl("text",{x:wallLeftX+40,y:wallTopY+16,"font-size":10,fill:inkSoft,"letter-spacing":"0.5px"}, esc(fmtDisp(spacing)+" O.C. STUDS")));
       }
     }
 
     // floor / ceiling
-    out.push(svgEl("line",{x1:wallLeftX-8,y1:wallBottomY,x2:wallRightX+8,y2:wallBottomY,stroke:ink,"stroke-width":2.5}));
-    out.push(svgEl("line",{x1:wallLeftX-8,y1:wallTopY,x2:wallRightX+8,y2:wallTopY,stroke:ink,"stroke-width":2.5}));
-    out.push(svgEl("text",{x:wallLeftX,y:wallBottomY+46,"font-size":10.5,fill:inkSoft,"letter-spacing":"1.5px"}, "FLOOR"));
-    out.push(svgEl("text",{x:wallLeftX,y:wallTopY-14,"font-size":10.5,fill:inkSoft,"letter-spacing":"1.5px"}, "CEILING"));
+    out.push(svgEl("line",{x1:wallLeftX-8,y1:wallBottomY,x2:wallRightX+8,y2:wallBottomY,stroke:ink,"stroke-width":1.6}));
+    out.push(svgEl("line",{x1:wallLeftX-8,y1:wallTopY,x2:wallRightX+8,y2:wallTopY,stroke:ink,"stroke-width":1.6}));
+    out.push(svgEl("text",{x:wallLeftX,y:wallBottomY+46,"font-size":9.5,fill:inkSoft,"letter-spacing":"2px"}, "FLOOR"));
+    out.push(svgEl("text",{x:wallLeftX,y:wallTopY-14,"font-size":9.5,fill:inkSoft,"letter-spacing":"2px"}, "CEILING"));
 
     // product rect
     if(Pw>0 && Ph>0){
       var rx = sx(pLeft), rx2 = sx(pRight), ry = sy(pTop), ry2 = sy(pBottom);
       var rw = rx2-rx, rh = ry2-ry;
-      out.push(svgEl("rect",{x:rx,y:ry,width:Math.max(rw,0),height:Math.max(rh,0),fill:"var(--accent-soft)",stroke:accent,"stroke-width":2,rx:3}));
-      out.push(svgEl("text",{x:rx+rw/2,y:ry+rh/2-4,"text-anchor":"middle","font-size":12.5,fill:ink,"font-weight":600}, esc(name)));
-      out.push(svgEl("text",{x:rx+rw/2,y:ry+rh/2+12,"text-anchor":"middle","font-size":10.5,fill:inkSoft,"font-family":"IBM Plex Mono, monospace"}, esc(fmtDisp(Pw)+" × "+fmtDisp(Ph))));
+      out.push(svgEl("rect",{x:rx,y:ry,width:Math.max(rw,0),height:Math.max(rh,0),fill:"url(#hatch)",stroke:ink,"stroke-width":1.3}));
+      // label inside the item when it is tall enough, otherwise just below it so it never sits on the hole marks
+      var labelInside = rh >= 60;
+      var ly = labelInside ? ry + rh/2 - 4 : ry2 + 16;
+      if(labelInside)
+        out.push(svgEl("rect",{x:rx+rw/2-Math.min(70,rw/2-2),y:ly-13,width:Math.max(0,Math.min(140,rw-4)),height:34,fill:"#000",opacity:0.8}));
+      out.push(svgEl("text",{x:rx+rw/2,y:ly,"text-anchor":"middle","font-size":11.5,fill:ink,"font-weight":600,"letter-spacing":"1px"}, esc(name.toUpperCase())));
+      out.push(svgEl("text",{x:rx+rw/2,y:ly+16,"text-anchor":"middle","font-size":10,fill:inkSoft}, esc(fmtDisp(Pw)+" × "+fmtDisp(Ph))));
 
-      hDim(wallLeftX, rx, wallBottomY+28, fmtDisp(pLeft), teal);
-      hDim(rx2, wallRightX, wallBottomY+58, fmtDisp(W-pRight), teal);
-      vDim(wallBottomY, ry2, wallLeftX-24, fmtDisp(pBottom), teal);
-      vDim(ry, wallTopY, wallLeftX-56, fmtDisp(H-pTop), teal);
+      hDim(wallLeftX, rx, wallBottomY+28, fmtDisp(pLeft), edgeDim);
+      hDim(rx2, wallRightX, wallBottomY+58, fmtDisp(W-pRight), edgeDim);
+      vDim(wallBottomY, ry2, wallLeftX-24, fmtDisp(pBottom), edgeDim);
+      vDim(ry, wallTopY, wallLeftX-56, fmtDisp(H-pTop), edgeDim);
 
       // holes: marker + dedicated dimension lines
       holes.forEach(function(h, i){
         var hx = sx(h.xAbs), hy = sy(h.yAbs);
-        out.push(svgEl("line",{x1:hx-7,y1:hy,x2:hx+7,y2:hy,stroke:ink,"stroke-width":1.4}));
-        out.push(svgEl("line",{x1:hx,y1:hy-7,x2:hx,y2:hy+7,stroke:ink,"stroke-width":1.4}));
-        out.push(svgEl("circle",{cx:hx,cy:hy,r:3,fill:"none",stroke:ink,"stroke-width":1.2}));
+        out.push(svgEl("line",{x1:hx-9,y1:hy,x2:hx+9,y2:hy,stroke:accent,"stroke-width":1}));
+        out.push(svgEl("line",{x1:hx,y1:hy-9,x2:hx,y2:hy+9,stroke:accent,"stroke-width":1}));
+        out.push(svgEl("circle",{cx:hx,cy:hy,r:4,fill:"#000",stroke:accent,"stroke-width":1.2}));
+        out.push(svgEl("circle",{cx:hx,cy:hy,r:1,fill:accent}));
         var bx=hx+13, by=hy-13;
         out.push(svgEl("line",{x1:hx+4,y1:hy-4,x2:bx-2,y2:by+2,stroke:holedim,"stroke-width":1}));
-        out.push(svgEl("circle",{cx:bx,cy:by,r:8,fill:holedim}));
-        out.push(svgEl("text",{x:bx,y:by+3.5,"text-anchor":"middle","font-size":10,fill:"#fff","font-weight":700}, h.idx));
+        out.push(svgEl("rect",{x:bx-8,y:by-8,width:16,height:16,fill:holedim,rx:1}));
+        out.push(svgEl("text",{x:bx,y:by+3.5,"text-anchor":"middle","font-size":10,fill:"#000","font-weight":700}, h.idx));
 
         hDim(wallLeftX, hx, wallBottomY+58+30*(i+1), "H"+h.idx+"  "+fmtDisp(h.fromLeft), holedim);
         vDim(wallBottomY, hy, wallLeftX-56-36*(i+1), "H"+h.idx+"  "+fmtDisp(h.fromFloor), holedim);
@@ -810,6 +890,7 @@
     location.reload();
   });
 
+  buildDial();
   var restored = load();
   currentUnit = $("unit").value;
   $("exampleNote").hidden = restored;
