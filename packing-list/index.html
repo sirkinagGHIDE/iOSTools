@@ -118,8 +118,8 @@ button.row:active,.mrow:active{background:var(--yellow)}
 .mrow.sel .check::after{content:"";width:7px;height:13px;border:solid #000;border-width:0 3.5px 3.5px 0;transform:translateY(-1px) rotate(45deg)}
 .catsel{margin-left:auto;font-size:12px;font-weight:700;text-transform:uppercase;background:#fff;border:2px solid #000;padding:1px 6px}
 .ordrow{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 14px;min-height:50px}
-.ordrow .grow{font-weight:600}
-.ordbtn{width:44px;height:40px;font-size:20px;font-weight:700;background:#fff;border:2px solid #000;box-shadow:2px 2px 0 #000}
+.ordrow .grow{font-weight:600;min-width:0;overflow-wrap:anywhere}
+.ordbtn{width:42px;flex:none;padding:0;display:grid;place-items:center;height:40px;font-size:20px;font-weight:700;background:#fff;border:2px solid #000;box-shadow:2px 2px 0 #000}
 .ordbtn:active{transform:translate(2px,2px);box-shadow:none}
 .ordbtn:disabled{opacity:.2;box-shadow:none}
 .bulkbar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--yellow);border-top:var(--b);
@@ -896,6 +896,7 @@ function viewMaster() {
         ${mmode === 'reorder' ? g.items.map((m, k) => `
           <div class="ordrow">
             <div class="grow">${esc(m.name)}</div>
+            <button class="ordbtn" data-act="moveTop" data-id="${m.id}" aria-label="Move to top"${k === 0 ? ' disabled' : ''}>⤒</button>
             <button class="ordbtn" data-act="moveItem" data-id="${m.id}" data-dir="-1" aria-label="Move up"${k === 0 ? ' disabled' : ''}>↑</button>
             <button class="ordbtn" data-act="moveItem" data-id="${m.id}" data-dir="1" aria-label="Move down"${k === g.items.length - 1 ? ' disabled' : ''}>↓</button>
           </div>`).join('') : g.items.map(m => `
@@ -989,6 +990,15 @@ function bulkMoveSheet() {
   });
 }
 
+/* Put an item in front of the first item of its category. */
+function moveTop(id) {
+  const m = masterById(id); if (!m) return;
+  const first = S.items.find(x => x.cat === m.cat);
+  if (first === m) return;
+  S.items.splice(S.items.indexOf(m), 1);
+  S.items.splice(S.items.indexOf(first), 0, m);
+  save(); render(); toast(`${m.name} moved to top`);
+}
 /* Swap an item with its neighbour in the same category (in the full master list). */
 function moveItem(id, dir) {
   const m = masterById(id); if (!m) return;
@@ -1469,6 +1479,7 @@ const actions = {
   bulkRemoveTag: () => bulkTagSheet(false),
   bulkMove: bulkMoveSheet,
   moveItem: el => moveItem(el.dataset.id, +el.dataset.dir),
+  moveTop: el => moveTop(el.dataset.id),
   editMaster: el => { const m = masterById(el.dataset.id); m && masterSheet(m); },
   editCats: catsSheet,
   editTags: tagsSheet,
