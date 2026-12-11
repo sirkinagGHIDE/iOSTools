@@ -109,6 +109,28 @@ button.row:active,.mrow:active{background:var(--yellow)}
 .mtags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
 .mtags .tag{font-size:12px;padding:1px 6px}
 .tag.always{background:#fff;border-style:dashed;color:#000}
+/* master list: select / reorder modes */
+.modebar{display:flex;gap:8px;margin:10px 0 0}
+.modebar .chip{flex:none}
+.modebar .spacer{flex:1}
+.mrow.sel{background:#fff2b3}
+.mrow.sel .check{background:var(--pink)}
+.mrow.sel .check::after{content:"";width:7px;height:13px;border:solid #000;border-width:0 3.5px 3.5px 0;transform:translateY(-1px) rotate(45deg)}
+.catsel{margin-left:auto;font-size:12px;font-weight:700;text-transform:uppercase;background:#fff;border:2px solid #000;padding:1px 6px}
+.ordrow{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 14px;min-height:50px}
+.ordrow .grow{font-weight:600}
+.ordbtn{width:44px;height:40px;font-size:20px;font-weight:700;background:#fff;border:2px solid #000;box-shadow:2px 2px 0 #000}
+.ordbtn:active{transform:translate(2px,2px);box-shadow:none}
+.ordbtn:disabled{opacity:.2;box-shadow:none}
+.bulkbar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--yellow);border-top:var(--b);
+  padding:10px 16px calc(env(safe-area-inset-bottom) + 10px)}
+.bulkbar .bin{max-width:640px;margin:0 auto}
+.bulkbar .count{display:block;font-weight:700;margin-bottom:8px}
+.bulkbar .acts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.bulkbar .acts button{text-align:center;padding:10px 4px;font-weight:700;font-size:15px;background:#fff;border:2px solid #000;box-shadow:3px 3px 0 #000}
+.bulkbar .acts button:disabled{opacity:.35;box-shadow:none}
+.bulkpad{height:120px}
+body:has(.bulkbar) .toast{bottom:calc(env(safe-area-inset-bottom) + 140px)}
 
 /* chips & filter */
 .chips{display:flex;flex-wrap:wrap;gap:8px}
@@ -751,6 +773,7 @@ function render() {
   route();
   window.scrollTo(0, y);
 }
+window.addEventListener('hashchange', () => { if (location.hash !== '#/master') { mmode = null; selected.clear(); } });
 window.addEventListener('hashchange', () => { closeSheet(); route(); window.scrollTo(0, 0); });
 
 /* ================= views ================= */
@@ -790,6 +813,8 @@ function groupItems(items) {
 }
 
 function viewTrip(t) {
+  const mIdx = new Map(S.items.map((m, k) => [m.id, k]));
+  const masterOrd = i => (i.src && mIdx.has(i.src)) ? mIdx.get(i.src) : Infinity;
   const p = prog(t);
   const col = ui.collapsed[t.id] || {};
   const groups = groupItems(t.items).filter(g => g.items.length);
@@ -804,7 +829,10 @@ function viewTrip(t) {
   <div class="bigprog"><div class="pbar"><i style="width:${p.pct}%"></i></div><span class="count">${p.done}/${p.total}</span></div>
   ${groups.map(g => {
     const d = g.items.filter(i => i.packed).length, n = g.items.length;
-    const sorted = [...g.items.filter(i => !i.packed), ...g.items.filter(i => i.packed)];
+    // Master-list order first (trip-only items, or ones whose master item was deleted, after them
+    // in the order they were added); packed items sink to the bottom.
+    const ordered = [...g.items].sort((a, b) => masterOrd(a) - masterOrd(b));
+    const sorted = [...ordered.filter(i => !i.packed), ...ordered.filter(i => i.packed)];
     return `
     <section class="cat${col[g.id] ? ' collapsed' : ''}">
       <button class="cathead" data-act="toggleCat" data-cat="${g.id}">
@@ -832,8 +860,12 @@ function viewTrip(t) {
   <button class="btn mt" data-act="addTripItemSheet">+ Add item to another category</button>`;
 }
 
+/* Master-list modes (not saved): normal, 'select' for bulk tag/category changes, 'reorder'. */
+let mmode = null;
+const selected = new Set();
+
 function viewMaster() {
-  const f = ui.filter;
+  const f = mmode === 'reorder' ? null : ui.filter;   // reordering always shows every item
   const visible = S.items.filter(m => f === null ? true : f === '_always' ? !m.tags.length : m.tags.includes(f));
   const groups = groupItems(visible);
   const filterChip = (val, label) => `<button class="chip${f === val ? ' on' : ''}" data-act="setFilter" data-val="${val === null ? '' : esc(val)}">${esc(label)}</button>`;
@@ -843,16 +875,32 @@ function viewMaster() {
     <div class="title">Master list</div>
     <div class="side"></div>
   </header>
-  <div class="filter">
+  ${mmode !== 'reorder' ? `<div class="filter">
     ${filterChip(null, 'All')}${filterChip('_always', 'Always')}${S.tags.map(t => filterChip(t, t)).join('')}
+  </div>` : ''}
+  <div class="modebar">
+    ${mmode
+      ? `<span class="hint" style="margin:0;align-self:center">${mmode === 'select' ? 'Tap items to select them.' : 'Use ↑ ↓ to move items within their category. Trips follow this order.'}</span>
+         <span class="spacer"></span><button class="chip on" data-act="setMode" data-mode="">Done</button>`
+      : `<button class="chip" data-act="setMode" data-mode="select">Select</button>
+         <button class="chip" data-act="setMode" data-mode="reorder">Reorder</button>`}
   </div>
-  <p class="hint">Untagged items go on every trip. Tagged items join trips that share at least one tag.</p>
-  ${groups.filter(g => g.id !== '_other' || g.items.length).map(g => `
+  ${!mmode ? '<p class="hint">Untagged items go on every trip. Tagged items join trips that share at least one tag.</p>' : ''}
+  ${groups.filter(g => g.id !== '_other' || g.items.length).filter(g => !mmode || g.items.length).map(g => {
+    const allSel = g.items.length && g.items.every(m => selected.has(m.id));
+    return `
     <section class="cat">
-      <div class="cathead"><span class="grow">${esc(g.name)}</span><span>${g.items.length}</span></div>
+      <div class="cathead"><span class="grow">${esc(g.name)}</span><span>${g.items.length}</span>
+        ${mmode === 'select' ? `<button class="catsel" data-act="selCat" data-cat="${g.id}">${allSel ? 'None' : 'All'}</button>` : ''}</div>
       <div class="group">
-        ${g.items.map(m => `
-          <button class="mrow" data-act="editMaster" data-id="${m.id}">
+        ${mmode === 'reorder' ? g.items.map((m, k) => `
+          <div class="ordrow">
+            <div class="grow">${esc(m.name)}</div>
+            <button class="ordbtn" data-act="moveItem" data-id="${m.id}" data-dir="-1" aria-label="Move up"${k === 0 ? ' disabled' : ''}>↑</button>
+            <button class="ordbtn" data-act="moveItem" data-id="${m.id}" data-dir="1" aria-label="Move down"${k === g.items.length - 1 ? ' disabled' : ''}>↓</button>
+          </div>`).join('') : g.items.map(m => `
+          <button class="mrow${selected.has(m.id) ? ' sel' : ''}" data-act="${mmode === 'select' ? 'toggleSel' : 'editMaster'}" data-id="${m.id}">
+            ${mmode === 'select' ? '<span class="check"></span>' : ''}
             <div class="grow">
               <div>${esc(m.name)}</div>
               <div class="mtags">
@@ -860,18 +908,96 @@ function viewMaster() {
                 ${m.qty && m.qty.mode !== 'none' ? `<span class="tag always">${esc(qtyLabel(m.qty))}</span>` : ''}
               </div>
             </div>
-            <span class="chev">›</span>
+            ${mmode ? '' : '<span class="chev">›</span>'}
           </button>`).join('')}
-        ${g.id !== '_other' ? `<form class="addrow" data-submit="addMaster" data-cat="${g.id}">
+        ${g.id !== '_other' && !mmode ? `<form class="addrow" data-submit="addMaster" data-cat="${g.id}">
           <input placeholder="Add to ${esc(g.name)}${f && f !== '_always' ? ` (tagged ${esc(f)})` : ''}" enterkeyhint="done" autocomplete="off" autocapitalize="sentences">
         </form>` : ''}
       </div>
-    </section>`).join('')}
-  <h2 class="sec">Organize</h2>
+    </section>`; }).join('')}
+  ${mmode === 'select' ? `<div class="bulkpad"></div>
+  <div class="bulkbar"><div class="bin">
+    <span class="count">${selected.size} selected</span>
+    <div class="acts">
+      <button data-act="bulkAddTag"${selected.size ? '' : ' disabled'}>+ Tag</button>
+      <button data-act="bulkRemoveTag"${selected.size ? '' : ' disabled'}>− Tag</button>
+      <button data-act="bulkMove"${selected.size ? '' : ' disabled'}>Move</button>
+    </div>
+  </div></div>` : ''}
+  ${mmode ? '' : `<h2 class="sec">Organize</h2>
   <div class="group">
     <button class="row" style="width:100%" data-act="editCats"><div class="grow">Edit categories</div><span class="muted">${S.categories.length}</span><span class="chev">›</span></button>
     <button class="row" style="width:100%" data-act="editTags"><div class="grow">Edit tags</div><span class="muted">${S.tags.length}</span><span class="chev">›</span></button>
-  </div>`;
+  </div>`}`;
+}
+
+/* ---------- bulk changes to selected master items ---------- */
+const selItems = () => S.items.filter(m => selected.has(m.id));
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function finishBulk(items, msg) {
+  const trips = items.reduce((n, m) => Math.max(n, propagate(m)), 0);
+  save(); selected.clear(); mmode = null; closeSheet(); render();
+  toast(trips ? `${msg} · trips updated` : msg);
+}
+function bulkTagSheet(adding) {
+  const items = selItems();
+  const tags = adding ? S.tags : S.tags.filter(t => items.some(m => m.tags.includes(t)));
+  if (!adding && !tags.length) return tell('None of the selected items have tags.');
+  openSheet(adding ? `Add tag to ${plural(items.length, 'item')}` : `Remove tag from ${plural(items.length, 'item')}`, `
+    <div class="field"><span>Tag</span><div class="chips">${tags.map(t => `<button type="button" class="chip" data-chip="${esc(t)}" data-single>${esc(t)}</button>`).join('')}</div></div>
+    ${adding ? '<label class="field"><span>Or a new tag</span><input class="in" id="bNewTag" autocapitalize="none" placeholder="e.g. camping"></label>' : ''}
+    <p class="preview" id="bWarn"></p>
+    <button class="btn primary mt" type="button" data-sact="apply">${adding ? 'Add tag' : 'Remove tag'}</button>`, {
+    apply: async () => {
+      const tag = (adding && $('#bNewTag').value.trim().toLowerCase()) || readChips(sheetBody)[0];
+      if (!tag) return tell('Pick a tag first.');
+      if (adding) {
+        const always = items.filter(m => !m.tags.length).length;
+        if (always && !(await ask(`${plural(always, 'selected item')} ${always === 1 ? 'is an Always item' : 'are Always items'} (on every trip). With the “${tag}” tag ${always === 1 ? 'it' : 'they'} only go on trips tagged “${tag}”, and unpacked copies are removed from your other trips. Continue?`, { ok: 'Add tag', danger: true }))) return;
+        if (!S.tags.includes(tag)) S.tags.push(tag);
+        const changed = items.filter(m => !m.tags.includes(tag));
+        changed.forEach(m => m.tags.push(tag));
+        finishBulk(changed, `Tagged ${plural(changed.length, 'item')} “${tag}”`);
+      } else {
+        const changed = items.filter(m => m.tags.includes(tag));
+        const toAlways = changed.filter(m => m.tags.length === 1).length;
+        if (toAlways && !(await ask(`${plural(toAlways, 'item')} only ${toAlways === 1 ? 'has' : 'have'} the “${tag}” tag. Without it ${toAlways === 1 ? 'it becomes an Always item' : 'they become Always items'} and ${toAlways === 1 ? 'is' : 'are'} added to every trip. Continue?`, { ok: 'Remove tag', danger: true }))) return;
+        changed.forEach(m => { m.tags = m.tags.filter(t => t !== tag); });
+        finishBulk(changed, `Removed “${tag}” from ${plural(changed.length, 'item')}`);
+      }
+    }
+  }, () => {
+    const tag = (adding && $('#bNewTag')?.value.trim()) || readChips(sheetBody)[0];
+    if (!tag) { $('#bWarn').textContent = ''; return; }
+    const always = items.filter(m => !m.tags.length).length;
+    $('#bWarn').textContent = adding && always ? `${plural(always, 'selected item')} ${always === 1 ? 'is' : 'are'} currently Always items.` : '';
+  });
+}
+function bulkMoveSheet() {
+  const items = selItems();
+  openSheet(`Move ${plural(items.length, 'item')}`, `
+    <label class="field"><span>To category</span><select class="in" id="bCat">${catOptions(items[0]?.cat)}</select></label>
+    <button class="btn primary mt" type="button" data-sact="apply">Move</button>`, {
+    apply: () => {
+      const cat = $('#bCat').value, name = catName(cat);
+      const changed = items.filter(m => m.cat !== cat);
+      // keep their relative order and put them at the end of the target category
+      S.items = [...S.items.filter(m => !changed.includes(m)), ...changed];
+      changed.forEach(m => { m.cat = cat; });
+      finishBulk(changed, `Moved ${plural(changed.length, 'item')} to ${name}`);
+    }
+  });
+}
+
+/* Swap an item with its neighbour in the same category (in the full master list). */
+function moveItem(id, dir) {
+  const m = masterById(id); if (!m) return;
+  const same = S.items.map((x, k) => [x, k]).filter(([x]) => x.cat === m.cat);
+  const pos = same.findIndex(([x]) => x === m), to = pos + dir;
+  if (to < 0 || to >= same.length) return;
+  const a = same[pos][1], b = same[to][1];
+  [S.items[a], S.items[b]] = [S.items[b], S.items[a]];
+  save(); render();
 }
 
 const starterButtons = act => Object.entries(STARTERS).map(([k, s]) => `
@@ -938,7 +1064,10 @@ function closeSheet() {
 const sheetBody = $('#sheetBody');
 sheetBody.addEventListener('click', e => {
   const chip = e.target.closest('.chip[data-chip]');
-  if (chip) { chip.classList.toggle('on'); sheetChange && sheetChange(); return; }
+  if (chip) {
+    if (chip.hasAttribute('data-single')) chip.parentElement.querySelectorAll('.chip.on').forEach(c => { if (c !== chip) c.classList.remove('on'); });
+    chip.classList.toggle('on'); sheetChange && sheetChange(); return;
+  }
   const step = e.target.closest('[data-step]');
   if (step) {
     const inp = sheetBody.querySelector(step.dataset.target);
@@ -1328,6 +1457,18 @@ const actions = {
   promote: el => { const t = currentTrip(); const i = t?.items.find(x => x.id === el.dataset.id); i && promote(t, i); },
   addTripItemSheet: () => { const t = currentTrip(); t && addTripItemSheet(t); },
   setFilter: el => { ui.filter = el.dataset.val === '' ? null : el.dataset.val; saveUI(); render(); },
+  setMode: el => { mmode = el.dataset.mode || null; selected.clear(); render(); },
+  toggleSel: el => { const id = el.dataset.id; selected.has(id) ? selected.delete(id) : selected.add(id); render(); },
+  selCat: el => {
+    const f = ui.filter;
+    const vis = S.items.filter(m => m.cat === el.dataset.cat && (f === null || (f === '_always' ? !m.tags.length : m.tags.includes(f))));
+    const all = vis.every(m => selected.has(m.id));
+    vis.forEach(m => all ? selected.delete(m.id) : selected.add(m.id)); render();
+  },
+  bulkAddTag: () => bulkTagSheet(true),
+  bulkRemoveTag: () => bulkTagSheet(false),
+  bulkMove: bulkMoveSheet,
+  moveItem: el => moveItem(el.dataset.id, +el.dataset.dir),
   editMaster: el => { const m = masterById(el.dataset.id); m && masterSheet(m); },
   editCats: catsSheet,
   editTags: tagsSheet,
