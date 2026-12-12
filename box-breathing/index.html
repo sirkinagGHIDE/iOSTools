@@ -24,7 +24,6 @@
     overflow: hidden;
     position: fixed;
     inset: 0;
-    touch-action: none;
     background: #05050a;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
     color: #f2f4f8;
@@ -53,6 +52,19 @@
   /* ---------- Config screen ---------- */
   #configScreen {
     background: radial-gradient(circle at 50% 20%, #14182a 0%, #05050a 70%);
+    justify-content: flex-start;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+  .config-inner {
+    width: 100%;
+    max-width: 440px;
+    padding: 26px 16px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
   }
   .title {
     font-size: 28px;
@@ -63,14 +75,24 @@
   .subtitle {
     font-size: 15px;
     color: #8d93a8;
-    margin-bottom: 28px;
+    margin-bottom: 14px;
     text-align: center;
-    padding: 0 30px;
+    padding: 0 14px;
+  }
+  .preview-stage {
+    position: relative;
+    width: 150px;
+    height: 150px;
+    margin: 6px 0 22px;
+  }
+  .preview-stage .shape {
+    width: 150px;
+    height: 150px;
   }
   .picker-row {
     display: flex;
-    gap: 18px;
-    margin-bottom: 34px;
+    gap: 14px;
+    margin-bottom: 26px;
   }
   .picker-group {
     display: flex;
@@ -80,7 +102,7 @@
     border: 1px solid rgba(255,255,255,0.08);
     border-radius: 18px;
     padding: 14px 10px;
-    width: 92px;
+    width: 96px;
   }
   .picker-label {
     font-size: 12px;
@@ -106,6 +128,160 @@
   }
   select:focus { outline: none; }
 
+  .section {
+    width: 100%;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 18px;
+    padding: 14px 16px 16px;
+    margin-bottom: 14px;
+  }
+  .section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 12px;
+  }
+  .section-head .picker-label { margin: 0; }
+  .section-value {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f2f4f8;
+  }
+  .sub-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: #6f7690;
+    margin: 4px 0 8px;
+  }
+
+  /* Range sliders */
+  input[type=range] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 32px;
+    background: transparent;
+    margin: 0;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--track, rgba(255,255,255,0.14));
+  }
+  input[type=range]::-moz-range-track {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--track, rgba(255,255,255,0.14));
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 26px;
+    height: 26px;
+    margin-top: -9px;
+    border-radius: 50%;
+    background: #f2f4f8;
+    border: 3px solid #05050a;
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.3);
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #f2f4f8;
+    border: 3px solid #05050a;
+  }
+  input[type=range]:focus { outline: none; }
+  #hueRange {
+    --track: linear-gradient(90deg, hsl(0 70% 60%), hsl(60 70% 60%), hsl(120 70% 60%), hsl(180 70% 60%), hsl(240 70% 60%), hsl(300 70% 60%), hsl(360 70% 60%));
+  }
+  .range-ends {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #6f7690;
+    margin-top: 2px;
+  }
+
+  /* Choice chips (curve) */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .chip {
+    background: rgba(255,255,255,0.08);
+    color: #c9cfdf;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 8px 13px;
+  }
+  .chip.on {
+    background: rgba(106,168,255,0.18);
+    border-color: #6aa8ff;
+    color: #f2f4f8;
+  }
+  .curve-graph {
+    display: block;
+    width: 100%;
+    height: 74px;
+    margin-top: 14px;
+  }
+  .curve-note {
+    font-size: 13px;
+    color: #8d93a8;
+    margin-top: 6px;
+    min-height: 18px;
+  }
+
+  /* Shape tiles */
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .tile {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid transparent;
+    border-radius: 14px;
+    padding: 10px 4px 8px;
+    color: #c9cfdf;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .tile svg, .tile .dot {
+    width: 44px;
+    height: 44px;
+    color: #8fb6ff;
+  }
+  .tile .dot {
+    border-radius: 50%;
+    background: currentColor;
+    transform: scale(0.92);
+  }
+  .tile.on {
+    background: rgba(106,168,255,0.18);
+    border-color: #6aa8ff;
+    color: #f2f4f8;
+  }
+
+  .start-wrap {
+    position: sticky;
+    bottom: 0;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    padding: 18px 0 calc(env(safe-area-inset-bottom, 0) + 18px);
+    background: linear-gradient(180deg, rgba(5,5,10,0) 0%, rgba(5,5,10,0.92) 40%);
+    margin-top: 6px;
+  }
   #startBtn {
     background: linear-gradient(135deg, #6aa8ff, #8f7bff);
     color: #05050a;
@@ -122,6 +298,7 @@
   /* ---------- Breath screen ---------- */
   #breathScreen {
     background: #05050a;
+    touch-action: none;
   }
   .cycle-count {
     position: absolute;
@@ -139,17 +316,30 @@
     align-items: center;
     justify-content: center;
   }
-  #circle {
+  /* The breathing object. A plain circle uses background + box-shadow (the
+     original look); every other shape is an SVG filled/stroked with
+     currentColor and glows through a drop-shadow filter. */
+  .shape {
     position: absolute;
     left: 50%;
     top: 50%;
+    transform: translate(-50%, -50%) scale(0.02);
+    will-change: transform;
+  }
+  .shape.is-circle {
+    border-radius: 50%;
+    background: hsl(0 70% 60%);
+    box-shadow: 0 0 70px 12px hsla(0,70%,60%,0.5);
+  }
+  .shape svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  #circle {
     width: min(78vw, 60vh);
     height: min(78vw, 60vh);
-    border-radius: 50%;
-    background: hsl(210 70% 60%);
-    box-shadow: 0 0 70px 12px hsla(210,70%,60%,0.5);
-    transform: translate(-50%, -50%) scale(0.02);
-    will-change: transform, background, box-shadow;
   }
   .phase-text {
     position: relative;
@@ -176,31 +366,69 @@
 <div id="app">
 
   <div id="configScreen" class="screen">
-    <div class="title">Box Breathing</div>
-    <div class="subtitle">Choose a duration for each phase, then begin.</div>
+    <div class="config-inner">
+      <div class="title">Box Breathing</div>
+      <div class="subtitle">Choose a duration for each phase, then begin.</div>
 
-    <div class="picker-row">
-      <div class="picker-group">
-        <div class="picker-label">Breathe In</div>
-        <select id="inhaleSelect"></select>
+      <div class="preview-stage" aria-label="Preview">
+        <div id="preview" class="shape"></div>
       </div>
-      <div class="picker-group">
-        <div class="picker-label">Hold</div>
-        <select id="holdSelect"></select>
+
+      <div class="picker-row">
+        <div class="picker-group">
+          <div class="picker-label">Breathe In</div>
+          <select id="inhaleSelect"></select>
+        </div>
+        <div class="picker-group">
+          <div class="picker-label">Hold</div>
+          <select id="holdSelect"></select>
+        </div>
+        <div class="picker-group">
+          <div class="picker-label">Breathe Out</div>
+          <select id="exhaleSelect"></select>
+        </div>
       </div>
-      <div class="picker-group">
-        <div class="picker-label">Breathe Out</div>
-        <select id="exhaleSelect"></select>
+
+      <div class="section">
+        <div class="section-head">
+          <div class="picker-label">Color speed</div>
+          <div class="section-value" id="speedValue"></div>
+        </div>
+        <input type="range" id="speedRange" min="0" max="8" step="1">
+        <div class="range-ends"><span>Off</span><span>Fast</span></div>
+        <div class="sub-label" style="margin-top:14px">Starting color</div>
+        <input type="range" id="hueRange" min="0" max="359" step="1">
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <div class="picker-label">Growth curve</div>
+        </div>
+        <div class="chips" id="curveChips"></div>
+        <svg class="curve-graph" id="curveGraph" viewBox="0 0 300 74" preserveAspectRatio="none"></svg>
+        <div class="curve-note" id="curveNote"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <div class="picker-label">Shape</div>
+        </div>
+        <div class="sub-label">Shapes</div>
+        <div class="tiles" id="shapeTiles"></div>
+        <div class="sub-label" style="margin-top:14px">Fractals</div>
+        <div class="tiles" id="fractalTiles"></div>
       </div>
     </div>
 
-    <button id="startBtn">Start</button>
+    <div class="start-wrap">
+      <button id="startBtn">Start</button>
+    </div>
   </div>
 
   <div id="breathScreen" class="screen hidden">
     <div class="cycle-count" id="cycleEl">Cycle 1</div>
     <div class="circle-stage">
-      <div id="circle"></div>
+      <div id="circle" class="shape"></div>
     </div>
     <div class="phase-text" id="phaseLabelEl">Breathe In</div>
     <button id="stopBtn">End Session</button>
@@ -218,8 +446,31 @@
   const configScreen = document.getElementById('configScreen');
   const breathScreen = document.getElementById('breathScreen');
   const circle = document.getElementById('circle');
+  const preview = document.getElementById('preview');
   const phaseLabelEl = document.getElementById('phaseLabelEl');
   const cycleEl = document.getElementById('cycleEl');
+  const speedRange = document.getElementById('speedRange');
+  const speedValue = document.getElementById('speedValue');
+  const hueRange = document.getElementById('hueRange');
+  const curveChips = document.getElementById('curveChips');
+  const curveGraph = document.getElementById('curveGraph');
+  const curveNote = document.getElementById('curveNote');
+  const shapeTiles = document.getElementById('shapeTiles');
+  const fractalTiles = document.getElementById('fractalTiles');
+
+  /* ---------- Settings (remembered on this device) ---------- */
+  const STORE_KEY = 'boxBreathing.settings.v1';
+  // Colour loops per breath cycle. Index 4 (1 loop) is the original behaviour.
+  const SPEEDS = [0, 0.125, 0.25, 0.5, 1, 1.5, 2, 3, 4];
+  const DEFAULTS = { inhale: 4, hold: 4, exhale: 4, speed: 4, hue: 0, curve: 'smooth', shape: 'circle' };
+  let settings = Object.assign({}, DEFAULTS);
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (saved && typeof saved === 'object') settings = Object.assign(settings, saved);
+  } catch (e) { /* storage unavailable: use defaults */ }
+  function saveSettings() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ }
+  }
 
   function fillOptions(select, max, defaultVal) {
     for (let i = 1; i <= max; i++) {
@@ -230,20 +481,292 @@
       select.appendChild(opt);
     }
   }
-  fillOptions(inhaleSelect, 30, 4);
-  fillOptions(holdSelect, 30, 4);
-  fillOptions(exhaleSelect, 30, 4);
+  fillOptions(inhaleSelect, 30, settings.inhale);
+  fillOptions(holdSelect, 30, settings.hold);
+  fillOptions(exhaleSelect, 30, settings.exhale);
 
   const MIN_SCALE = 0.02;
   const MAX_SCALE = 1;
 
-  // Smootherstep: zero velocity and acceleration at both ends, so motion
-  // eases gently out of a hold, speeds up through the middle, and eases
-  // gently into the next hold.
-  function easeInOut(t) {
-    return t * t * t * (t * (t * 6 - 15) + 10);
+  /* ---------- Growth curves ----------
+     Each curve = an easing of phase progress plus how that progress maps to
+     size: 'exp' grows by equal ratios (looks slow when small, fast when big),
+     'lin' grows the width by equal amounts. Exhale is the same curve run
+     from full size down. */
+  const CURVES = {
+    smooth: {
+      label: 'Smooth', size: 'exp',
+      ease: t => t * t * t * (t * (t * 6 - 15) + 10),   // smootherstep (original)
+      note: 'Original. Eases out of each hold, builds through the middle.'
+    },
+    even: {
+      label: 'Even', size: 'lin',
+      ease: t => t,
+      note: 'Constant speed the whole way.'
+    },
+    gentle: {
+      label: 'Gentle', size: 'lin',
+      ease: t => 0.5 - 0.5 * Math.cos(Math.PI * t),
+      note: 'Soft start and finish, steady middle.'
+    },
+    fast: {
+      label: 'Fast start', size: 'lin',
+      ease: t => 1 - Math.pow(1 - t, 3),
+      note: 'Most of the change happens early, then settles in.'
+    },
+    slow: {
+      label: 'Slow start', size: 'lin',
+      ease: t => t * t * t,
+      note: 'Starts slowly and speeds up toward the end.'
+    },
+    swell: {
+      label: 'Swell', size: 'exp',
+      ease: t => t,
+      note: 'Equal-ratio growth: tiny for a while, then blooms.'
+    }
+  };
+
+  function sizeAt(curve, p) { // p: 0 = smallest, 1 = full
+    return curve.size === 'exp'
+      ? MIN_SCALE * Math.pow(MAX_SCALE / MIN_SCALE, p)
+      : MIN_SCALE + (MAX_SCALE - MIN_SCALE) * p;
+  }
+  function scaleForPhase(idx, frac, curve) {
+    const eased = curve.ease(frac);
+    if (idx === 0) return sizeAt(curve, eased);       // inhale: grow
+    if (idx === 1) return MAX_SCALE;                  // hold full
+    if (idx === 2) return sizeAt(curve, 1 - eased);   // exhale: shrink
+    return MIN_SCALE;                                 // hold at pinpoint
   }
 
+  /* ---------- Shapes ----------
+     All geometry lives in a -1..1 box. Fill shapes use currentColor; stroke
+     shapes (tree, dragon) use currentColor strokes. */
+  const f = n => (Math.round(n * 1000) / 1000);
+  const polyPath = pts => 'M' + pts.map(p => f(p[0]) + ' ' + f(p[1])).join('L') + 'Z';
+  const regular = (n, r, rot) => Array.from({ length: n }, (_, i) => {
+    const a = rot + i * 2 * Math.PI / n;
+    return [r * Math.cos(a), r * Math.sin(a)];
+  });
+  // Scale/centre a point set to fill the -0.96..0.96 box.
+  function fitter(pts) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    pts.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); });
+    const k = 1.92 / Math.max(x1 - x0, y1 - y0), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    return { k, map: ([x, y]) => [(x - cx) * k, (y - cy) * k] };
+  }
+
+  function kochPath(depth) {
+    let pts = regular(3, 1, -Math.PI / 2);
+    for (let d = 0; d < depth; d++) {
+      const next = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const dx = (b[0] - a[0]) / 3, dy = (b[1] - a[1]) / 3;
+        const p1 = [a[0] + dx, a[1] + dy], p3 = [a[0] + 2 * dx, a[1] + 2 * dy];
+        // bump pointing outward (vertices run clockwise on screen)
+        const c = Math.cos(-Math.PI / 3), s = Math.sin(-Math.PI / 3);
+        const p2 = [p1[0] + dx * c - dy * s, p1[1] + dx * s + dy * c];
+        next.push(a, p1, p2, p3);
+      }
+      pts = next;
+    }
+    const fit = fitter(pts);
+    return polyPath(pts.map(fit.map));
+  }
+
+  function sierpinskiPath(depth) {
+    const out = [];
+    (function rec(a, b, c, d) {
+      if (d === 0) { out.push([a, b, c]); return; }
+      const ab = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const bc = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
+      const ca = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2];
+      rec(a, ab, ca, d - 1); rec(ab, b, bc, d - 1); rec(ca, bc, c, d - 1);
+    })([0, -1], [Math.sqrt(3) / 2 * 2, 2], [-Math.sqrt(3) / 2 * 2, 2], depth);
+    const fit = fitter(out.flat());
+    return out.map(t => polyPath(t.map(fit.map))).join('');
+  }
+
+  function carpetPath(depth) {
+    const sq = (x, y, s) => `M${f(x)} ${f(y)}h${f(s)}v${f(s)}h${f(-s)}Z`;
+    let d = sq(-0.96, -0.96, 1.92);
+    (function rec(x, y, s, n) {
+      if (n === 0) return;
+      const t = s / 3;
+      d += sq(x + t, y + t, t);
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i !== 1 || j !== 1) rec(x + i * t, y + j * t, t, n - 1);
+    })(-0.96, -0.96, 1.92, depth);
+    return d;
+  }
+
+  function treeSvg(depth, widthMul) {
+    const segs = []; // [x1,y1,x2,y2,level]
+    (function rec(x, y, ang, len, lvl) {
+      const x2 = x + len * Math.cos(ang), y2 = y + len * Math.sin(ang);
+      segs.push([x, y, x2, y2, lvl]);
+      if (lvl === depth) return;
+      rec(x2, y2, ang - 0.42, len * 0.74, lvl + 1);
+      rec(x2, y2, ang + 0.42, len * 0.74, lvl + 1);
+    })(0, 0, -Math.PI / 2, 1, 0);
+    const fit = fitter(segs.flatMap(s => [[s[0], s[1]], [s[2], s[3]]]));
+    let html = '';
+    for (let lvl = 0; lvl <= depth; lvl++) {
+      const d = segs.filter(s => s[4] === lvl).map(s => {
+        const a = fit.map([s[0], s[1]]), b = fit.map([s[2], s[3]]);
+        return `M${f(a[0])} ${f(a[1])}L${f(b[0])} ${f(b[1])}`;
+      }).join('');
+      const w = Math.max(0.006, 0.075 * Math.pow(0.7, lvl)) * widthMul;
+      html += `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${f(w)}" stroke-linecap="round"/>`;
+    }
+    return html;
+  }
+
+  function dragonSvg(depth, widthMul) {
+    let turns = [];
+    for (let i = 0; i < depth; i++) turns = turns.concat([1], turns.slice().reverse().map(t => -t));
+    const pts = [[0, 0]];
+    let dir = 0, x = 0, y = 0;
+    const step = () => { x += [1, 0, -1, 0][dir]; y += [0, 1, 0, -1][dir]; pts.push([x, y]); };
+    step();
+    turns.forEach(t => { dir = (dir + t + 4) % 4; step(); });
+    const fit = fitter(pts);
+    const d = 'M' + pts.map(fit.map).map(p => f(p[0]) + ' ' + f(p[1])).join('L');
+    return `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${f(0.022 * widthMul)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  }
+
+  const fillPath = (d, rule) => `<path d="${d}" fill="currentColor"${rule ? ' fill-rule="evenodd"' : ''}/>`;
+  const SHAPES = {
+    circle:   { label: 'Circle' },
+    square:   { label: 'Square',   svg: () => `<rect x="-0.86" y="-0.86" width="1.72" height="1.72" rx="0.14" fill="currentColor"/>` },
+    triangle: { label: 'Triangle', svg: () => { const t = regular(3, 1, -Math.PI / 2); return fillPath(polyPath(t.map(fitter(t).map))); } },
+    hexagon:  { label: 'Hexagon',  svg: () => fillPath(polyPath(regular(6, 0.98, 0))) },
+    star:     { label: 'Star',     svg: () => fillPath(polyPath(Array.from({ length: 10 }, (_, i) => {
+                  const r = i % 2 ? 0.42 : 1, a = -Math.PI / 2 + i * Math.PI / 5;
+                  return [r * Math.cos(a), r * Math.sin(a) + 0.06];
+                }))) },
+    flower:   { label: 'Flower',   svg: () => regular(6, 0.5, -Math.PI / 2).map(([x, y]) =>
+                  `<circle cx="${f(x)}" cy="${f(y)}" r="0.47" fill="currentColor" fill-opacity="0.75"/>`).join('') +
+                  `<circle cx="0" cy="0" r="0.36" fill="currentColor"/>` },
+    koch:     { label: 'Snowflake',  fractal: true, svg: () => fillPath(kochPath(4)) },
+    sierpinski: { label: 'Sierpinski', fractal: true, svg: () => fillPath(sierpinskiPath(5)) },
+    carpet:   { label: 'Carpet',     fractal: true, svg: () => fillPath(carpetPath(4), true) },
+    tree:     { label: 'Tree',       fractal: true, stroke: true, svg: m => treeSvg(10, m) },
+    dragon:   { label: 'Dragon',     fractal: true, stroke: true, svg: m => dragonSvg(11, m) }
+  };
+  const svgCache = {};
+  function shapeSvg(key, icon) {
+    const id = key + (icon ? ':i' : '');
+    if (!svgCache[id]) {
+      svgCache[id] = `<svg viewBox="-1 -1 2 2" aria-hidden="true">${SHAPES[key].svg(icon ? 2.4 : 1)}</svg>`;
+    }
+    return svgCache[id];
+  }
+  function mountShape(el, key) {
+    if (el.dataset.mounted === key) return;
+    el.dataset.mounted = key;
+    el.style.background = el.style.boxShadow = el.style.filter = el.style.color = '';
+    if (key === 'circle') {
+      el.classList.add('is-circle');
+      el.innerHTML = '';
+    } else {
+      el.classList.remove('is-circle');
+      el.innerHTML = shapeSvg(key, false);
+    }
+  }
+  function paint(el, hue, scale) {
+    const h = hue.toFixed(1);
+    if (el.dataset.mounted === 'circle') {
+      el.style.background = `hsl(${h} 70% 60%)`;
+      el.style.boxShadow = `0 0 70px 12px hsla(${h},70%,60%,0.5)`;
+    } else {
+      el.style.color = `hsl(${h} 70% 60%)`;
+      // drop-shadow follows the shape's outline; blur is in pre-scale pixels
+      el.style.filter = `drop-shadow(0 0 ${el === preview ? 10 : 28}px hsla(${h},70%,60%,0.65))`;
+    }
+    el.style.transform = `translate(-50%, -50%) scale(${scale})`;
+  }
+
+  /* ---------- Setup UI ---------- */
+  function speedLabel(v) {
+    if (v === 0) return 'Off';
+    const frac = { 0.125: '⅛', 0.25: '¼', 0.5: '½', 1.5: '1½' }[v] || String(v);
+    return frac + (v > 1 ? ' loops' : ' loop') + ' per breath';
+  }
+  function renderCurveChips() {
+    curveChips.innerHTML = Object.entries(CURVES).map(([k, c]) =>
+      `<button class="chip${settings.curve === k ? ' on' : ''}" data-curve="${k}">${c.label}</button>`).join('');
+    curveNote.textContent = CURVES[settings.curve].note;
+    drawCurveGraph();
+  }
+  // Size over one full cycle (in, hold, out, hold), using the chosen durations.
+  function drawCurveGraph() {
+    const curve = CURVES[settings.curve];
+    const durs = [settings.inhale, settings.hold, settings.exhale, settings.hold];
+    const total = durs.reduce((a, b) => a + b, 0);
+    const W = 300, H = 74, pad = 4;
+    const pts = [];
+    let t0 = 0;
+    durs.forEach((d, idx) => {
+      for (let i = 0; i <= 40; i++) {
+        const frac = i / 40;
+        const s = scaleForPhase(idx, frac, curve);
+        pts.push([(t0 + frac * d) / total * W, H - pad - (s - MIN_SCALE) / (MAX_SCALE - MIN_SCALE) * (H - 2 * pad)]);
+      }
+      t0 += d;
+    });
+    const line = pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+    let dividers = '', acc = 0;
+    durs.slice(0, 3).forEach(d => { acc += d; const x = (acc / total * W).toFixed(1); dividers += `<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>`; });
+    curveGraph.innerHTML = dividers +
+      `<polyline points="0,${H} ${line} ${W},${H}" fill="rgba(106,168,255,0.12)" stroke="none"/>` +
+      `<polyline points="${line}" fill="none" stroke="#8fb6ff" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+  }
+  function renderTiles() {
+    const tile = k => `<button class="tile${settings.shape === k ? ' on' : ''}" data-shape="${k}">` +
+      (k === 'circle' ? '<span class="dot"></span>' : shapeSvg(k, true)) + `<span>${SHAPES[k].label}</span></button>`;
+    const keys = Object.keys(SHAPES);
+    shapeTiles.innerHTML = keys.filter(k => !SHAPES[k].fractal).map(tile).join('');
+    fractalTiles.innerHTML = keys.filter(k => SHAPES[k].fractal).map(tile).join('');
+  }
+  function syncControls() {
+    speedRange.value = settings.speed;
+    speedValue.textContent = speedLabel(SPEEDS[settings.speed]);
+    hueRange.value = settings.hue;
+    renderCurveChips();
+    renderTiles();
+    mountShape(preview, settings.shape);
+    mountShape(circle, settings.shape);
+  }
+
+  function readDurations() {
+    settings.inhale = parseInt(inhaleSelect.value, 10);
+    settings.hold = parseInt(holdSelect.value, 10);
+    settings.exhale = parseInt(exhaleSelect.value, 10);
+  }
+  [inhaleSelect, holdSelect, exhaleSelect].forEach(s => s.addEventListener('change', () => {
+    readDurations(); saveSettings(); drawCurveGraph(); restartPreview();
+  }));
+  speedRange.addEventListener('input', () => {
+    settings.speed = parseInt(speedRange.value, 10);
+    speedValue.textContent = speedLabel(SPEEDS[settings.speed]);
+    saveSettings();
+  });
+  hueRange.addEventListener('input', () => {
+    settings.hue = parseInt(hueRange.value, 10);
+    saveSettings();
+  });
+  curveChips.addEventListener('click', e => {
+    const b = e.target.closest('[data-curve]'); if (!b) return;
+    settings.curve = b.dataset.curve; saveSettings(); renderCurveChips(); restartPreview();
+  });
+  document.querySelector('.config-inner').addEventListener('click', e => {
+    const b = e.target.closest('[data-shape]'); if (!b) return;
+    settings.shape = b.dataset.shape; saveSettings(); renderTiles();
+    mountShape(preview, settings.shape); mountShape(circle, settings.shape);
+  });
+
+  /* ---------- Animation ---------- */
   let rafId = null;
   let phaseIndex = 0;
   let phaseStart = 0;
@@ -252,6 +775,7 @@
   let durationsMs = [4000, 4000, 4000, 4000];
   let cycleDurationMs = 16000;
   let wakeLock = null;
+  let previewRaf = null, previewStart = 0;
 
   const PHASE_LABELS = ['Breathe In', 'Hold', 'Breathe Out', 'Hold'];
 
@@ -269,30 +793,38 @@
     }
   }
 
-  function scaleForPhase(idx, frac) {
-    const eased = easeInOut(frac);
-    if (idx === 0) { // inhale: exponential grow
-      return MIN_SCALE * Math.pow(MAX_SCALE / MIN_SCALE, eased);
-    } else if (idx === 1) { // hold full
-      return MAX_SCALE;
-    } else if (idx === 2) { // exhale: exponential shrink
-      return MAX_SCALE * Math.pow(MIN_SCALE / MAX_SCALE, eased);
-    }
-    return MIN_SCALE; // hold at pinpoint
+  function hueAt(elapsed, cycleMs) {
+    return (settings.hue + elapsed / cycleMs * 360 * SPEEDS[settings.speed]) % 360;
   }
+
+  // Setup-screen preview: runs the real animation, time-based, on a loop.
+  function previewTick(now) {
+    const durs = [settings.inhale, settings.hold, settings.exhale, settings.hold].map(s => s * 1000);
+    const total = durs.reduce((a, b) => a + b, 0);
+    const elapsed = now - previewStart;
+    let t = elapsed % total, idx = 0;
+    while (t >= durs[idx]) { t -= durs[idx]; idx++; }
+    paint(preview, hueAt(elapsed, total), scaleForPhase(idx, t / durs[idx], CURVES[settings.curve]));
+    previewRaf = requestAnimationFrame(previewTick);
+  }
+  function startPreview() {
+    if (previewRaf) return;
+    previewStart = performance.now();
+    previewRaf = requestAnimationFrame(previewTick);
+  }
+  function stopPreview() {
+    if (previewRaf) cancelAnimationFrame(previewRaf);
+    previewRaf = null;
+  }
+  function restartPreview() { stopPreview(); startPreview(); }
 
   function tick(now) {
     const elapsedTotal = now - sessionStart;
-    const hue = (elapsedTotal / cycleDurationMs * 360) % 360;
-    circle.style.background = `hsl(${hue.toFixed(1)} 70% 60%)`;
-    circle.style.boxShadow = `0 0 70px 12px hsla(${hue.toFixed(1)},70%,60%,0.5)`;
-
     const dur = durationsMs[phaseIndex];
     const elapsedPhase = now - phaseStart;
     const frac = Math.min(elapsedPhase / dur, 1);
 
-    const scale = scaleForPhase(phaseIndex, frac);
-    circle.style.transform = `translate(-50%, -50%) scale(${scale})`;
+    paint(circle, hueAt(elapsedTotal, cycleDurationMs), scaleForPhase(phaseIndex, frac, CURVES[settings.curve]));
 
     phaseLabelEl.textContent = PHASE_LABELS[phaseIndex];
 
@@ -309,17 +841,17 @@
   }
 
   function startSession() {
-    const inhaleS = parseInt(inhaleSelect.value, 10);
-    const holdS = parseInt(holdSelect.value, 10);
-    const exhaleS = parseInt(exhaleSelect.value, 10);
-
-    durationsMs = [inhaleS * 1000, holdS * 1000, exhaleS * 1000, holdS * 1000];
+    readDurations();
+    saveSettings();
+    durationsMs = [settings.inhale * 1000, settings.hold * 1000, settings.exhale * 1000, settings.hold * 1000];
     cycleDurationMs = durationsMs.reduce((a, b) => a + b, 0);
 
     phaseIndex = 0;
     cycleCount = 1;
     cycleEl.textContent = 'Cycle 1';
 
+    stopPreview();
+    mountShape(circle, settings.shape);
     configScreen.classList.add('hidden');
     breathScreen.classList.remove('hidden');
 
@@ -337,6 +869,7 @@
     breathScreen.classList.add('hidden');
     configScreen.classList.remove('hidden');
     circle.style.transform = 'translate(-50%, -50%) scale(0.02)';
+    startPreview();
   }
 
   startBtn.addEventListener('click', startSession);
@@ -347,6 +880,9 @@
       requestWakeLock();
     }
   });
+
+  syncControls();
+  startPreview();
 })();
 </script>
 </body>
