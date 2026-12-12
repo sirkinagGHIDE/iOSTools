@@ -331,7 +331,7 @@
     background: hsl(0 70% 60%);
     box-shadow: 0 0 70px 12px hsla(0,70%,60%,0.5);
   }
-  .shape svg {
+  .shape svg, .shape canvas {
     display: block;
     width: 100%;
     height: 100%;
@@ -600,42 +600,186 @@
     return d;
   }
 
-  function treeSvg(depth, widthMul) {
-    const segs = []; // [x1,y1,x2,y2,level]
-    (function rec(x, y, ang, len, lvl) {
-      const x2 = x + len * Math.cos(ang), y2 = y + len * Math.sin(ang);
-      segs.push([x, y, x2, y2, lvl]);
-      if (lvl === depth) return;
-      rec(x2, y2, ang - 0.42, len * 0.74, lvl + 1);
-      rec(x2, y2, ang + 0.42, len * 0.74, lvl + 1);
-    })(0, 0, -Math.PI / 2, 1, 0);
-    const fit = fitter(segs.flatMap(s => [[s[0], s[1]], [s[2], s[3]]]));
-    let html = '';
-    for (let lvl = 0; lvl <= depth; lvl++) {
-      const d = segs.filter(s => s[4] === lvl).map(s => {
-        const a = fit.map([s[0], s[1]]), b = fit.map([s[2], s[3]]);
-        return `M${f(a[0])} ${f(a[1])}L${f(b[0])} ${f(b[1])}`;
-      }).join('');
-      const w = Math.max(0.006, 0.075 * Math.pow(0.7, lvl)) * widthMul;
-      html += `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${f(w)}" stroke-linecap="round"/>`;
-    }
-    return html;
+  /* ---------- Growing fractals ----------
+     Fractals don't scale up: they grow out of a seed point. Every piece has a
+     window [b, e] on a 0..1 growth timeline. At growth g a branch is drawn
+     from its start toward its end by (g-b)/(e-b); an area piece is scaled up
+     from its anchor point by the same fraction. Exhaling runs it backwards. */
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
   }
 
-  function dragonSvg(depth, widthMul) {
+  // Branch models: segs {x1,y1,x2,y2,b,e,w}; b/e in path length, w in final units.
+  function finishSegs(segs, origin) {
+    const fit = fitter(segs.flatMap(q => [[q.x1, q.y1], [q.x2, q.y2]]));
+    let maxE = 0;
+    segs.forEach(q => { maxE = Math.max(maxE, q.e); });
+    const buckets = new Map();
+    segs.forEach(q => {
+      [q.x1, q.y1] = fit.map([q.x1, q.y1]);
+      [q.x2, q.y2] = fit.map([q.x2, q.y2]);
+      q.b /= maxE; q.e /= maxE;
+      const w = Math.max(0.003, Math.round(q.w / 0.002) * 0.002);
+      if (!buckets.has(w)) buckets.set(w, []);
+      buckets.get(w).push(q);
+    });
+    const list = [...buckets.entries()].map(([w, arr]) => ({ w, segs: arr.sort((a, c) => a.b - c.b) }));
+    return { type: 'seg', buckets: list, origin: fit.map(origin) };
+  }
+  // Area models: polys {pts, a:[x,y] anchor, b, e}; timeline stretched to 0..1.
+  function finishPolys(polys, origin) {
+    const fit = fitter(polys.flatMap(q => q.pts));
+    let b0 = Infinity, e1 = -Infinity;
+    polys.forEach(q => { b0 = Math.min(b0, q.b); e1 = Math.max(e1, q.e); });
+    polys.forEach(q => {
+      q.pts = q.pts.map(fit.map); q.a = fit.map(q.a);
+      q.b = (q.b - b0) / (e1 - b0); q.e = (q.e - b0) / (e1 - b0);
+    });
+    polys.sort((a, c) => a.b - c.b);
+    return { type: 'poly', polys, origin: fit.map(origin) };
+  }
+
+  function myceliumModel() {
+    const rnd = mulberry32(20261212);
+    const segs = [], tips = [], step = 0.03, N = 8;
+    // Hyphae avoid each other: a tip that runs into ground another hypha has
+    // already covered stops there, so the colony spreads out evenly.
+    const CELL = 0.045, owner = new Map();
+    const cellKey = (x, y) => Math.floor(x / CELL) * 100003 + Math.floor(y / CELL);
+    let nextId = 0;
+    for (let i = 0; i < N; i++) tips.push({ id: nextId++, age: 0, x: 0, y: 0, a: i * 2 * Math.PI / N + (rnd() - 0.5) * 0.5, len: 0, w: 0.03 });
+    while (tips.length && segs.length < 4500) {
+      const t = tips.shift();                      // breadth-first: the colony grows evenly
+      const r = Math.hypot(t.x, t.y);
+      if (r > 1) continue;
+      let da = (rnd() - 0.5) * 0.55;               // wander
+      if (r > 0.05) {                              // gentle pull outward
+        let diff = Math.atan2(t.y, t.x) - t.a;
+        da += Math.atan2(Math.sin(diff), Math.cos(diff)) * 0.12;
+      }
+      t.a += da;
+      const nx = t.x + Math.cos(t.a) * step, ny = t.y + Math.sin(t.a) * step;
+      const key = cellKey(nx, ny), own = owner.get(key);
+      const crowded = own !== undefined && own !== t.id && t.age > 2 && Math.hypot(nx, ny) > 0.15;
+      segs.push({ x1: t.x, y1: t.y, x2: nx, y2: ny, b: t.len, e: t.len + step, w: t.w });
+      if (crowded) continue;                       // fused into a neighbour: this tip stops
+      if (own === undefined) owner.set(key, t.id);
+      t.x = nx; t.y = ny; t.len += step; t.age++; t.w = Math.max(0.004, t.w * 0.975);
+      tips.push(t);
+      if (rnd() < 0.16) {                          // branch off to one side
+        const side = rnd() < 0.5 ? -1 : 1;
+        tips.push({ id: nextId++, age: 0, x: nx, y: ny, a: t.a + side * (0.45 + rnd() * 0.6), len: t.len, w: Math.max(0.004, t.w * 0.75) });
+      }
+    }
+    return finishSegs(segs, [0, 0]);
+  }
+
+  function treeModel() {
+    const segs = [], depth = 10;
+    (function rec(x, y, ang, len, lvl, dist) {
+      const x2 = x + len * Math.cos(ang), y2 = y + len * Math.sin(ang);
+      // time per branch ~ sqrt(length), so the fine twigs aren't crammed into the last moment
+      const dt = Math.sqrt(len);
+      segs.push({ x1: x, y1: y, x2, y2, b: dist, e: dist + dt, w: Math.max(0.006, 0.075 * Math.pow(0.7, lvl)) });
+      if (lvl === depth) return;
+      rec(x2, y2, ang - 0.42, len * 0.74, lvl + 1, dist + dt);
+      rec(x2, y2, ang + 0.42, len * 0.74, lvl + 1, dist + dt);
+    })(0, 0, -Math.PI / 2, 1, 0, 0);
+    return finishSegs(segs, [0, 0]);
+  }
+
+  function dragonModel() {
+    // Four dragon curves sharing one start point tile the plane around it.
     let turns = [];
-    for (let i = 0; i < depth; i++) turns = turns.concat([1], turns.slice().reverse().map(t => -t));
-    const pts = [[0, 0]];
-    let dir = 0, x = 0, y = 0;
-    const step = () => { x += [1, 0, -1, 0][dir]; y += [0, 1, 0, -1][dir]; pts.push([x, y]); };
-    step();
-    turns.forEach(t => { dir = (dir + t + 4) % 4; step(); });
-    const fit = fitter(pts);
-    const d = 'M' + pts.map(fit.map).map(p => f(p[0]) + ' ' + f(p[1])).join('L');
-    return `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${f(0.022 * widthMul)}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    for (let i = 0; i < 10; i++) turns = turns.concat([1], turns.slice().reverse().map(t => -t));
+    const segs = [];
+    for (let rot = 0; rot < 4; rot++) {
+      let dir = rot, x = 0, y = 0, i = 0;
+      const step = () => {
+        const nx = x + [1, 0, -1, 0][dir], ny = y + [0, 1, 0, -1][dir];
+        segs.push({ x1: x, y1: y, x2: nx, y2: ny, b: i, e: i + 1, w: 0.012 });
+        x = nx; y = ny; i++;
+      };
+      step();
+      turns.forEach(t => { dir = (dir + t + 4) % 4; step(); });
+    }
+    return finishSegs(segs, [0, 0]);
+  }
+
+  function kochModel() {
+    // Union of triangles: the centre triangle, then each level's spikes
+    // sprout from the edges of the level before (all wound the same way).
+    let pts = regular(3, 1, -Math.PI / 2);
+    const polys = [{ pts: pts.slice(), a: [0, 0], lvl: 0 }];
+    const depth = 4;
+    for (let d = 1; d <= depth; d++) {
+      const next = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const dx = (b[0] - a[0]) / 3, dy = (b[1] - a[1]) / 3;
+        const p1 = [a[0] + dx, a[1] + dy], p3 = [a[0] + 2 * dx, a[1] + 2 * dy];
+        const c = Math.cos(-Math.PI / 3), sn = Math.sin(-Math.PI / 3);
+        const p2 = [p1[0] + dx * c - dy * sn, p1[1] + dx * sn + dy * c];
+        polys.push({ pts: [p1, p2, p3], a: [(p1[0] + p3[0]) / 2, (p1[1] + p3[1]) / 2], lvl: d });
+        next.push(a, p1, p2, p3);
+      }
+      pts = next;
+    }
+    // each level's duration is proportional to how far its pieces reach out
+    // (square-rooted so the small spikes aren't crammed into the last moment)
+    const reach = [0.5].concat(Array.from({ length: depth }, (_, d) => 1.5 / Math.pow(3, d + 1))).map(Math.sqrt);
+    const starts = reach.map((_, d) => reach.slice(0, d).reduce((x, y) => x + y, 0));
+    polys.forEach(q => { q.b = starts[q.lvl]; q.e = starts[q.lvl] + reach[q.lvl]; });
+    return finishPolys(polys, [0, 0]);
+  }
+
+  function sierpinskiModel() {
+    // Builds downward from the top point, row by row (like Pascal's triangle mod 2).
+    const tris = [];
+    (function rec(a, b, c, d) {
+      if (d === 0) { tris.push([a, b, c]); return; }
+      const ab = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const bc = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
+      const ca = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2];
+      rec(a, ab, ca, d - 1); rec(ab, b, bc, d - 1); rec(ca, bc, c, d - 1);
+    })([0, -1], [Math.sqrt(3), 2], [-Math.sqrt(3), 2], 5);
+    const polys = tris.map(t => {
+      const top = t.reduce((m, p) => p[1] < m[1] ? p : m);
+      const ys = t.map(p => p[1]);
+      return { pts: t, a: top, b: Math.min(...ys) + 1, e: Math.max(...ys) + 1 };
+    });
+    return finishPolys(polys, [0, -1]);
+  }
+
+  function carpetModel() {
+    // Grows as a square front from the centre outward.
+    const polys = [];
+    const near1 = (lo, hi) => (lo <= 0 && hi >= 0) ? 0 : Math.min(Math.abs(lo), Math.abs(hi));
+    const clamp0 = (lo, hi) => Math.max(lo, Math.min(hi, 0));
+    (function rec(x, y, sz, n) {
+      if (n === 0) {
+        polys.push({
+          pts: [[x, y], [x + sz, y], [x + sz, y + sz], [x, y + sz]],
+          a: [clamp0(x, x + sz), clamp0(y, y + sz)],
+          b: Math.max(near1(x, x + sz), near1(y, y + sz)),
+          e: Math.max(Math.abs(x), Math.abs(x + sz), Math.abs(y), Math.abs(y + sz))
+        });
+        return;
+      }
+      const t = sz / 3;
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i !== 1 || j !== 1) rec(x + i * t, y + j * t, t, n - 1);
+    })(-0.96, -0.96, 1.92, 4);
+    return finishPolys(polys, [0, 0]);
   }
 
   const fillPath = (d, rule) => `<path d="${d}" fill="currentColor"${rule ? ' fill-rule="evenodd"' : ''}/>`;
+  const segIconSvg = (model, mul) => model.buckets.map(bk =>
+    `<path d="${bk.segs.map(q => `M${f(q.x1)} ${f(q.y1)}L${f(q.x2)} ${f(q.y2)}`).join('')}" fill="none" stroke="currentColor" stroke-width="${f(bk.w * mul)}" stroke-linecap="round"/>`).join('');
   const SHAPES = {
     circle:   { label: 'Circle' },
     square:   { label: 'Square',   svg: () => `<rect x="-0.86" y="-0.86" width="1.72" height="1.72" rx="0.14" fill="currentColor"/>` },
@@ -648,41 +792,100 @@
     flower:   { label: 'Flower',   svg: () => regular(6, 0.5, -Math.PI / 2).map(([x, y]) =>
                   `<circle cx="${f(x)}" cy="${f(y)}" r="0.47" fill="currentColor" fill-opacity="0.75"/>`).join('') +
                   `<circle cx="0" cy="0" r="0.36" fill="currentColor"/>` },
-    koch:     { label: 'Snowflake',  fractal: true, svg: () => fillPath(kochPath(4)) },
-    sierpinski: { label: 'Sierpinski', fractal: true, svg: () => fillPath(sierpinskiPath(5)) },
-    carpet:   { label: 'Carpet',     fractal: true, svg: () => fillPath(carpetPath(4), true) },
-    tree:     { label: 'Tree',       fractal: true, stroke: true, svg: m => treeSvg(10, m) },
-    dragon:   { label: 'Dragon',     fractal: true, stroke: true, svg: m => dragonSvg(11, m) }
+    mycelium:   { label: 'Mycelium',   fractal: true, grow: myceliumModel,   icon: m => segIconSvg(growModel('mycelium'), m) },
+    tree:       { label: 'Tree',       fractal: true, grow: treeModel,       icon: m => segIconSvg(growModel('tree'), m) },
+    dragon:     { label: 'Dragon',     fractal: true, grow: dragonModel,     icon: m => segIconSvg(growModel('dragon'), m) },
+    koch:       { label: 'Snowflake',  fractal: true, grow: kochModel,       icon: () => fillPath(kochPath(4)) },
+    sierpinski: { label: 'Sierpinski', fractal: true, grow: sierpinskiModel, icon: () => fillPath(sierpinskiPath(5)) },
+    carpet:     { label: 'Carpet',     fractal: true, grow: carpetModel,     icon: () => fillPath(carpetPath(4), true) }
   };
+  const modelCache = {};
+  function growModel(key) {
+    return modelCache[key] || (modelCache[key] = SHAPES[key].grow());
+  }
   const svgCache = {};
   function shapeSvg(key, icon) {
     const id = key + (icon ? ':i' : '');
     if (!svgCache[id]) {
-      svgCache[id] = `<svg viewBox="-1 -1 2 2" aria-hidden="true">${SHAPES[key].svg(icon ? 2.4 : 1)}</svg>`;
+      const sh = SHAPES[key];
+      svgCache[id] = `<svg viewBox="-1 -1 2 2" aria-hidden="true">${sh.icon ? sh.icon(3) : sh.svg()}</svg>`;
     }
     return svgCache[id];
   }
+
+  // Draw a growing fractal at growth g (0 = seed point, 1 = fully grown).
+  function drawGrowth(canvas, model, g, color) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = Math.round(canvas.clientWidth * dpr), H = Math.round(canvas.clientHeight * dpr);
+    if (!W || !H) return;
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.setTransform(W / 2, 0, 0, H / 2, W / 2, H / 2);
+    ctx.fillStyle = ctx.strokeStyle = color;
+    if (model.type === 'seg') {
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const bk of model.buckets) {
+        ctx.lineWidth = bk.w;
+        ctx.beginPath();
+        for (const q of bk.segs) {
+          if (q.b >= g) break;                       // sorted by birth
+          const t = g >= q.e ? 1 : (g - q.b) / (q.e - q.b);
+          ctx.moveTo(q.x1, q.y1);
+          ctx.lineTo(q.x1 + (q.x2 - q.x1) * t, q.y1 + (q.y2 - q.y1) * t);
+        }
+        ctx.stroke();
+      }
+    } else {
+      ctx.beginPath();
+      for (const q of model.polys) {
+        if (q.b >= g) break;
+        const t = g >= q.e ? 1 : (g - q.b) / (q.e - q.b);
+        const ax = q.a[0], ay = q.a[1];
+        q.pts.forEach((p, i) => {
+          const x = ax + (p[0] - ax) * t, y = ay + (p[1] - ay) * t;
+          if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+        });
+        ctx.closePath();
+      }
+      ctx.fill();
+    }
+    // the seed: the same pinpoint the circle shrinks to, fading as growth starts
+    const r = 0.02 * (1 - Math.min(1, g * 8));
+    if (r > 0) {
+      ctx.beginPath();
+      ctx.arc(model.origin[0], model.origin[1], r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   function mountShape(el, key) {
     if (el.dataset.mounted === key) return;
     el.dataset.mounted = key;
     el.style.background = el.style.boxShadow = el.style.filter = el.style.color = '';
-    if (key === 'circle') {
-      el.classList.add('is-circle');
-      el.innerHTML = '';
-    } else {
-      el.classList.remove('is-circle');
-      el.innerHTML = shapeSvg(key, false);
-    }
+    el.classList.toggle('is-circle', key === 'circle');
+    if (key === 'circle') el.innerHTML = '';
+    else if (SHAPES[key].grow) el.innerHTML = '<canvas></canvas>';
+    else el.innerHTML = shapeSvg(key, false);
   }
   function paint(el, hue, scale) {
     const h = hue.toFixed(1);
-    if (el.dataset.mounted === 'circle') {
+    const key = el.dataset.mounted;
+    if (key === 'circle') {
       el.style.background = `hsl(${h} 70% 60%)`;
       el.style.boxShadow = `0 0 70px 12px hsla(${h},70%,60%,0.5)`;
     } else {
       el.style.color = `hsl(${h} 70% 60%)`;
-      // drop-shadow follows the shape's outline; blur is in pre-scale pixels
-      el.style.filter = `drop-shadow(0 0 ${el === preview ? 10 : 28}px hsla(${h},70%,60%,0.65))`;
+      el.style.filter = `drop-shadow(0 0 ${el === preview ? 8 : 22}px hsla(${h},70%,60%,0.6))`;
+    }
+    if (SHAPES[key].grow) {
+      // growth front follows the same curve the size would have
+      const g = Math.max(0, Math.min(1, (scale - MIN_SCALE) / (MAX_SCALE - MIN_SCALE)));
+      drawGrowth(el.firstChild, growModel(key), g, `hsl(${h} 70% 60%)`);
+      el.style.transform = 'translate(-50%, -50%)';
+      return;
     }
     el.style.transform = `translate(-50%, -50%) scale(${scale})`;
   }
