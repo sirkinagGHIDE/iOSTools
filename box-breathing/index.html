@@ -644,8 +644,8 @@
     return { type: 'poly', polys, origin: fit.map(origin) };
   }
 
-  function myceliumModel() {
-    const rnd = mulberry32(20261212);
+  function myceliumModel(seed) {
+    const rnd = mulberry32(seed === undefined ? 20261212 : seed);
     const segs = [], tips = [], step = 0.03, N = 8;
     // Hyphae avoid each other: a tip that runs into ground another hypha has
     // already covered stops there, so the colony spreads out evenly.
@@ -792,7 +792,7 @@
     flower:   { label: 'Flower',   svg: () => regular(6, 0.5, -Math.PI / 2).map(([x, y]) =>
                   `<circle cx="${f(x)}" cy="${f(y)}" r="0.47" fill="currentColor" fill-opacity="0.75"/>`).join('') +
                   `<circle cx="0" cy="0" r="0.36" fill="currentColor"/>` },
-    mycelium:   { label: 'Mycelium',   fractal: true, grow: myceliumModel,   icon: m => segIconSvg(growModel('mycelium'), m) },
+    mycelium:   { label: 'Mycelium',   fractal: true, reseed: true, grow: myceliumModel,   icon: m => segIconSvg(growModel('mycelium'), m) },
     tree:       { label: 'Tree',       fractal: true, grow: treeModel,       icon: m => segIconSvg(growModel('tree'), m) },
     dragon:     { label: 'Dragon',     fractal: true, grow: dragonModel,     icon: m => segIconSvg(growModel('dragon'), m) },
     koch:       { label: 'Snowflake',  fractal: true, grow: kochModel,       icon: () => fillPath(kochPath(4)) },
@@ -861,9 +861,17 @@
     }
   }
 
+  // Shapes marked reseed (mycelium) grow a brand-new network each cycle. Called
+  // when the growth is back at the seed point, so the swap is never visible.
+  function reseed(el) {
+    const sh = SHAPES[el.dataset.mounted];
+    if (sh && sh.reseed) el._model = sh.grow(Math.floor(Math.random() * 4294967296));
+  }
+
   function mountShape(el, key) {
     if (el.dataset.mounted === key) return;
     el.dataset.mounted = key;
+    el._model = null;
     el.style.background = el.style.boxShadow = el.style.filter = el.style.color = '';
     el.classList.toggle('is-circle', key === 'circle');
     if (key === 'circle') el.innerHTML = '';
@@ -883,7 +891,7 @@
     if (SHAPES[key].grow) {
       // growth front follows the same curve the size would have
       const g = Math.max(0, Math.min(1, (scale - MIN_SCALE) / (MAX_SCALE - MIN_SCALE)));
-      drawGrowth(el.firstChild, growModel(key), g, `hsl(${h} 70% 60%)`);
+      drawGrowth(el.firstChild, el._model || (el._model = growModel(key)), g, `hsl(${h} 70% 60%)`);
       el.style.transform = 'translate(-50%, -50%)';
       return;
     }
@@ -978,7 +986,7 @@
   let durationsMs = [4000, 4000, 4000, 4000];
   let cycleDurationMs = 16000;
   let wakeLock = null;
-  let previewRaf = null, previewStart = 0;
+  let previewRaf = null, previewStart = 0, previewLoop = -1;
 
   const PHASE_LABELS = ['Breathe In', 'Hold', 'Breathe Out', 'Hold'];
 
@@ -1005,6 +1013,8 @@
     const durs = [settings.inhale, settings.hold, settings.exhale, settings.hold].map(s => s * 1000);
     const total = durs.reduce((a, b) => a + b, 0);
     const elapsed = now - previewStart;
+    const loop = Math.floor(elapsed / total);
+    if (loop !== previewLoop) { previewLoop = loop; reseed(preview); }
     let t = elapsed % total, idx = 0;
     while (t >= durs[idx]) { t -= durs[idx]; idx++; }
     paint(preview, hueAt(elapsed, total), scaleForPhase(idx, t / durs[idx], CURVES[settings.curve]));
@@ -1013,6 +1023,7 @@
   function startPreview() {
     if (previewRaf) return;
     previewStart = performance.now();
+    previewLoop = -1;
     previewRaf = requestAnimationFrame(previewTick);
   }
   function stopPreview() {
@@ -1037,6 +1048,7 @@
       if (phaseIndex === 0) {
         cycleCount++;
         cycleEl.textContent = 'Cycle ' + cycleCount;
+        reseed(circle);
       }
     }
 
@@ -1055,6 +1067,7 @@
 
     stopPreview();
     mountShape(circle, settings.shape);
+    reseed(circle);
     configScreen.classList.add('hidden');
     breathScreen.classList.remove('hidden');
 
