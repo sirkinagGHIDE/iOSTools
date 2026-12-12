@@ -34,6 +34,10 @@ input,select,textarea{font:inherit;font-size:17px;color:var(--text)}
 ::selection{background:var(--yellow);color:#000}
 
 /* bars */
+/* iOS 26+ home-screen apps blur a band under the status bar, over the header. A fixed, solid,
+   full-width element at the very top (>=6px tall, >=80% wide, within 4px of the edge) makes iOS
+   paint a solid status bar instead. It covers only the header's safe-area padding. */
+.topcap{position:fixed;top:0;left:0;right:0;height:max(6px, env(safe-area-inset-top));background:var(--bg);z-index:40;pointer-events:none}
 .bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:var(--b);margin:0 -16px;padding-left:16px;padding-right:16px;
   padding-top:calc(env(safe-area-inset-top) + 6px);padding-bottom:8px;display:flex;align-items:center;gap:8px;min-height:54px}
 .bar h1{font-size:36px;font-weight:700;margin:6px 0 2px;letter-spacing:-.03em;text-transform:uppercase;line-height:1;
@@ -229,6 +233,7 @@ textarea.in{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:
     <div class="dlgbtns"><button id="dlgCancel" type="button">Cancel</button><button id="dlgOk" class="ok" type="button">OK</button></div>
   </div>
 </div>
+<div class="topcap" aria-hidden="true"></div>
 <div class="toast" id="toast"></div>
 
 <script>
