@@ -272,6 +272,12 @@
     color: #f2f4f8;
   }
 
+  .build-tag {
+    font-size: 11px;
+    color: #4f566c;
+    margin-top: 4px;
+    letter-spacing: 0.4px;
+  }
   .start-wrap {
     position: sticky;
     bottom: 0;
@@ -420,6 +426,7 @@
       </div>
     </div>
 
+    <div class="build-tag" id="buildTag"></div>
     <div class="start-wrap">
       <button id="startBtn">Start</button>
     </div>
@@ -457,6 +464,10 @@
   const curveNote = document.getElementById('curveNote');
   const shapeTiles = document.getElementById('shapeTiles');
   const fractalTiles = document.getElementById('fractalTiles');
+
+  // Shown under the settings so it's easy to tell whether a phone has the latest version.
+  const BUILD = '2026-12-12 · 5';
+  document.getElementById('buildTag').textContent = 'Version ' + BUILD;
 
   /* ---------- Settings (remembered on this device) ---------- */
   const STORE_KEY = 'boxBreathing.settings.v1';
@@ -646,7 +657,15 @@
 
   function myceliumModel(seed) {
     const rnd = mulberry32(seed === undefined ? 20261212 : seed);
-    const segs = [], tips = [], step = 0.03, N = 8;
+    // A fresh seed also varies the colony's character, not just its details:
+    // how many strands leave the centre, how much they wander, branch and spread.
+    const fixed = seed === undefined;
+    const N      = fixed ? 8    : 5 + Math.floor(rnd() * 6);   // 5..10 starting strands
+    const WANDER = fixed ? 0.55 : 0.3 + rnd() * 0.55;
+    const PULL   = fixed ? 0.12 : 0.05 + rnd() * 0.14;
+    const BRANCH = fixed ? 0.16 : 0.1 + rnd() * 0.1;
+    const SPREAD = fixed ? 0.45 : 0.3 + rnd() * 0.45;
+    const segs = [], tips = [], step = 0.03;
     // Hyphae avoid each other: a tip that runs into ground another hypha has
     // already covered stops there, so the colony spreads out evenly.
     const CELL = 0.045, owner = new Map();
@@ -657,10 +676,10 @@
       const t = tips.shift();                      // breadth-first: the colony grows evenly
       const r = Math.hypot(t.x, t.y);
       if (r > 1) continue;
-      let da = (rnd() - 0.5) * 0.55;               // wander
+      let da = (rnd() - 0.5) * WANDER;             // wander
       if (r > 0.05) {                              // gentle pull outward
         let diff = Math.atan2(t.y, t.x) - t.a;
-        da += Math.atan2(Math.sin(diff), Math.cos(diff)) * 0.12;
+        da += Math.atan2(Math.sin(diff), Math.cos(diff)) * PULL;
       }
       t.a += da;
       const nx = t.x + Math.cos(t.a) * step, ny = t.y + Math.sin(t.a) * step;
@@ -671,9 +690,9 @@
       if (own === undefined) owner.set(key, t.id);
       t.x = nx; t.y = ny; t.len += step; t.age++; t.w = Math.max(0.004, t.w * 0.975);
       tips.push(t);
-      if (rnd() < 0.16) {                          // branch off to one side
+      if (rnd() < BRANCH) {                        // branch off to one side
         const side = rnd() < 0.5 ? -1 : 1;
-        tips.push({ id: nextId++, age: 0, x: nx, y: ny, a: t.a + side * (0.45 + rnd() * 0.6), len: t.len, w: Math.max(0.004, t.w * 0.75) });
+        tips.push({ id: nextId++, age: 0, x: nx, y: ny, a: t.a + side * (SPREAD + rnd() * 0.6), len: t.len, w: Math.max(0.004, t.w * 0.75) });
       }
     }
     return finishSegs(segs, [0, 0]);
