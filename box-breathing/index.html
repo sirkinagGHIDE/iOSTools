@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Box Breathing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 
 <!-- iOS home screen app behavior -->
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -398,14 +401,326 @@
     padding: 12px 30px;
   }
   #stopBtn:active { transform: scale(0.97); }
+
+  /* =========================================================
+     Setup screen: neon cyberpunk. Everything is scoped to
+     #configScreen, so the breathing screen keeps its own look.
+     ========================================================= */
+  #configScreen {
+    --cy: #2ef9ff;
+    --mg: #ff2ec8;
+    --vi: #8b5cff;
+    --ink: #e9fbff;
+    --mono: "Share Tech Mono", ui-monospace, Menlo, monospace;
+    background: #07020f;
+    color: var(--ink);
+  }
+  #configScreen .config-inner,
+  #configScreen .start-wrap,
+  #configScreen .build-tag { position: relative; z-index: 1; }
+
+  /* --- background layers --- */
+  .cp-bg {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .cp-blob {
+    position: absolute;
+    width: 90vmax;
+    height: 90vmax;
+    border-radius: 50%;
+    mix-blend-mode: screen;
+    opacity: 0.55;
+    will-change: transform;
+  }
+  .cp-blob.b1 { left: -45vmax; top: -40vmax; background: radial-gradient(circle, rgba(255,46,200,0.55) 0%, rgba(255,46,200,0) 62%); animation: cpDrift1 23s ease-in-out infinite alternate; }
+  .cp-blob.b2 { right: -50vmax; top: -10vmax; background: radial-gradient(circle, rgba(46,249,255,0.45) 0%, rgba(46,249,255,0) 62%); animation: cpDrift2 29s ease-in-out infinite alternate; }
+  .cp-blob.b3 { left: -20vmax; top: 25vh; background: radial-gradient(circle, rgba(139,92,255,0.5) 0%, rgba(139,92,255,0) 60%); animation: cpDrift3 37s ease-in-out infinite alternate; }
+  @keyframes cpDrift1 { to { transform: translate(30vw, 25vh) scale(1.2); } }
+  @keyframes cpDrift2 { to { transform: translate(-35vw, 35vh) scale(0.85); } }
+  @keyframes cpDrift3 { to { transform: translate(25vw, -30vh) scale(1.15); } }
+
+  .cp-sun {
+    position: absolute;
+    left: 50%;
+    bottom: 34vh;
+    width: 62vmin;
+    height: 31vmin;
+    transform: translateX(-50%);
+    border-radius: 31vmin 31vmin 0 0;
+    /* stripes: dark bands painted over the lower half of the sun */
+    background:
+      repeating-linear-gradient(180deg, transparent 0 9px, #07020f 9px 14px) 0 100% / 100% 55% no-repeat,
+      linear-gradient(180deg, #ffd23f 0%, #ff7a3d 35%, #ff2ec8 75%, #8b5cff 100%);
+    opacity: 0.8;
+    filter: drop-shadow(0 0 40px rgba(255,46,200,0.6));
+  }
+  .cp-floor {
+    position: absolute;
+    left: -50%;
+    right: -50%;
+    bottom: 0;
+    height: 34vh;
+    perspective: 260px;
+    perspective-origin: 50% 0%;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 45%);
+    mask-image: linear-gradient(180deg, transparent 0%, #000 45%);
+    border-top: 1px solid rgba(255,46,200,0.6);
+    box-shadow: 0 -1px 18px rgba(255,46,200,0.6);
+  }
+  .cp-plane {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 300%;
+    transform-origin: 50% 0;
+    transform: rotateX(72deg);
+    background-image:
+      linear-gradient(rgba(255,46,200,0.75) 2px, transparent 2px),
+      linear-gradient(90deg, rgba(46,249,255,0.55) 2px, transparent 2px);
+    background-size: 60px 60px;
+    animation: cpRoll 2.4s linear infinite;
+    will-change: transform;
+  }
+  @keyframes cpRoll { from { transform: rotateX(72deg) translateY(-60px); } to { transform: rotateX(72deg) translateY(0); } }
+  .cp-scan {
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(180deg, rgba(255,255,255,0.035) 0 1px, transparent 1px 3px);
+  }
+  .cp-vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 40%, transparent 40%, rgba(7,2,15,0.85) 100%);
+  }
+
+  /* --- type --- */
+  #configScreen .title {
+    position: relative;
+    font-family: "Orbitron", system-ui, sans-serif;
+    font-weight: 800;
+    font-size: 30px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--ink);
+    text-shadow: 0 0 6px var(--cy), 0 0 18px rgba(46,249,255,0.7), 0 0 40px rgba(255,46,200,0.5);
+  }
+  #configScreen .title::before,
+  #configScreen .title::after {
+    content: attr(data-text);
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    text-shadow: none;
+  }
+  #configScreen .title::before { color: var(--mg); animation: cpGlitchA 6s steps(1) infinite; }
+  #configScreen .title::after  { color: var(--cy); animation: cpGlitchB 6s steps(1) infinite; }
+  @keyframes cpGlitchA {
+    0%, 91%, 100% { opacity: 0; transform: none; clip-path: inset(0 0 0 0); }
+    92% { opacity: 0.9; transform: translate(-3px, -1px); clip-path: inset(10% 0 55% 0); }
+    94% { opacity: 0.9; transform: translate(3px, 1px);  clip-path: inset(60% 0 8% 0); }
+    96% { opacity: 0.9; transform: translate(-2px, 0);   clip-path: inset(30% 0 40% 0); }
+  }
+  @keyframes cpGlitchB {
+    0%, 91%, 100% { opacity: 0; transform: none; clip-path: inset(0 0 0 0); }
+    93% { opacity: 0.9; transform: translate(3px, 1px);  clip-path: inset(50% 0 20% 0); }
+    95% { opacity: 0.9; transform: translate(-3px, 0);   clip-path: inset(5% 0 70% 0); }
+  }
+  #configScreen .subtitle {
+    font-family: var(--mono);
+    font-size: 14px;
+    color: var(--mg);
+    text-shadow: 0 0 8px rgba(255,46,200,0.6);
+    letter-spacing: 0.5px;
+  }
+  #configScreen .subtitle::after {
+    content: "_";
+    margin-left: 2px;
+    animation: cpBlink 1s steps(1) infinite;
+  }
+  @keyframes cpBlink { 50% { opacity: 0; } }
+  #configScreen .picker-label,
+  #configScreen .sub-label,
+  #configScreen .range-ends,
+  #configScreen .section-value,
+  #configScreen .curve-note,
+  #configScreen .build-tag {
+    font-family: var(--mono);
+  }
+  #configScreen .picker-label { color: var(--cy); letter-spacing: 1.5px; text-shadow: 0 0 8px rgba(46,249,255,0.55); }
+  #configScreen .sub-label { color: rgba(255,46,200,0.8); letter-spacing: 1.5px; }
+  #configScreen .section-value { color: var(--ink); text-shadow: 0 0 6px rgba(46,249,255,0.6); }
+  #configScreen .curve-note, #configScreen .range-ends { color: #a39cc4; }
+  #configScreen .build-tag { color: rgba(46,249,255,0.45); text-align: center; }
+
+  /* --- panels: dark glass, neon edge, corner brackets --- */
+  #configScreen .wheels,
+  #configScreen .section {
+    position: relative;
+    background: linear-gradient(160deg, rgba(20,8,40,0.78), rgba(8,4,20,0.82));
+    border: 1px solid rgba(46,249,255,0.35);
+    border-radius: 4px;
+    box-shadow: 0 0 18px rgba(46,249,255,0.12), inset 0 0 24px rgba(255,46,200,0.06);
+  }
+  #configScreen .wheels::before,
+  #configScreen .section::before,
+  #configScreen .wheels::after,
+  #configScreen .section::after {
+    content: "";
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    pointer-events: none;
+  }
+  #configScreen .wheels::before, #configScreen .section::before {
+    left: -1px; top: -1px;
+    border-left: 2px solid var(--mg); border-top: 2px solid var(--mg);
+    filter: drop-shadow(0 0 4px var(--mg));
+  }
+  #configScreen .wheels::after, #configScreen .section::after {
+    right: -1px; bottom: -1px;
+    border-right: 2px solid var(--cy); border-bottom: 2px solid var(--cy);
+    filter: drop-shadow(0 0 4px var(--cy));
+  }
+
+  /* --- wheels --- */
+  #configScreen .wheel-band {
+    background: linear-gradient(90deg, rgba(255,46,200,0.16), rgba(139,92,255,0.16), rgba(46,249,255,0.16));
+    border-top: 1px solid rgba(255,46,200,0.7);
+    border-bottom: 1px solid rgba(46,249,255,0.7);
+    border-radius: 2px;
+    box-shadow: 0 0 16px rgba(255,46,200,0.25);
+  }
+  #configScreen .wheel-item { font-family: var(--mono); font-size: 22px; color: var(--ink); text-shadow: 0 0 8px rgba(46,249,255,0.5); }
+  #configScreen .wheel-item .u { color: rgba(255,46,200,0.85); text-shadow: none; }
+
+  /* --- sliders --- */
+  #configScreen input[type=range] { --track: linear-gradient(90deg, rgba(255,46,200,0.5), rgba(46,249,255,0.5)); }
+  #configScreen #hueRange {
+    --track: linear-gradient(90deg, hsl(0 70% 60%), hsl(60 70% 60%), hsl(120 70% 60%), hsl(180 70% 60%), hsl(240 70% 60%), hsl(300 70% 60%), hsl(360 70% 60%));
+  }
+  #configScreen input[type=range]::-webkit-slider-thumb {
+    background: #07020f;
+    border: 2px solid var(--cy);
+    box-shadow: 0 0 10px var(--cy), inset 0 0 6px rgba(46,249,255,0.6);
+  }
+  #configScreen input[type=range]::-moz-range-thumb {
+    background: #07020f;
+    border: 2px solid var(--cy);
+  }
+
+  /* --- chips and tiles --- */
+  #configScreen .chip {
+    font-family: var(--mono);
+    font-weight: 400;
+    font-size: 14px;
+    letter-spacing: 0.5px;
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(46,249,255,0.25);
+    border-radius: 2px;
+    color: #c8c2e8;
+  }
+  #configScreen .chip.on {
+    background: rgba(255,46,200,0.16);
+    border-color: var(--mg);
+    color: #fff;
+    box-shadow: 0 0 12px rgba(255,46,200,0.55), inset 0 0 8px rgba(255,46,200,0.25);
+    text-shadow: 0 0 6px var(--mg);
+  }
+  #configScreen .tile {
+    font-family: var(--mono);
+    font-weight: 400;
+    background: rgba(255,255,255,0.035);
+    border: 1px solid rgba(46,249,255,0.18);
+    border-radius: 3px;
+    color: #c8c2e8;
+  }
+  #configScreen .tile svg, #configScreen .tile .dot {
+    color: var(--cy);
+    filter: drop-shadow(0 0 4px rgba(46,249,255,0.7));
+  }
+  #configScreen .tile.on {
+    background: rgba(255,46,200,0.12);
+    border-color: var(--mg);
+    color: #fff;
+    box-shadow: 0 0 14px rgba(255,46,200,0.5), inset 0 0 10px rgba(255,46,200,0.2);
+  }
+  #configScreen .tile.on svg, #configScreen .tile.on .dot {
+    color: #ff7be0;
+    filter: drop-shadow(0 0 6px var(--mg));
+  }
+
+  /* --- preview: rotating HUD rings --- */
+  #configScreen .preview-stage::before,
+  #configScreen .preview-stage::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  #configScreen .preview-stage::before {
+    inset: -16px;
+    border: 1px dashed rgba(46,249,255,0.45);
+    animation: cpSpin 40s linear infinite;
+  }
+  #configScreen .preview-stage::after {
+    inset: -6px;
+    border: 2px dotted rgba(255,46,200,0.45);
+    animation: cpSpin 26s linear infinite reverse;
+  }
+  @keyframes cpSpin { to { transform: rotate(360deg); } }
+
+  /* --- start --- */
+  #configScreen .start-wrap {
+    background: linear-gradient(180deg, rgba(7,2,15,0) 0%, rgba(7,2,15,0.9) 45%);
+  }
+  #configScreen #startBtn {
+    font-family: "Orbitron", system-ui, sans-serif;
+    font-weight: 800;
+    font-size: 18px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    color: #07020f;
+    background: linear-gradient(90deg, var(--mg), var(--vi) 50%, var(--cy));
+    border-radius: 0;
+    padding: 17px 56px;
+    clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+    box-shadow: none;
+    filter: drop-shadow(0 0 10px rgba(255,46,200,0.7));
+    animation: cpPulse 2.8s ease-in-out infinite;
+  }
+  @keyframes cpPulse {
+    50% { filter: drop-shadow(0 0 18px rgba(46,249,255,0.85)); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cp-blob, .cp-plane,
+    #configScreen .title::before, #configScreen .title::after,
+    #configScreen .subtitle::after,
+    #configScreen .preview-stage::before, #configScreen .preview-stage::after,
+    #configScreen #startBtn { animation: none; }
+  }
 </style>
 </head>
 <body>
 <div id="app">
 
   <div id="configScreen" class="screen">
+    <div class="cp-bg" aria-hidden="true">
+      <div class="cp-blob b1"></div>
+      <div class="cp-blob b2"></div>
+      <div class="cp-blob b3"></div>
+      <div class="cp-sun"></div>
+      <div class="cp-floor"><div class="cp-plane"></div></div>
+      <div class="cp-scan"></div>
+      <div class="cp-vignette"></div>
+    </div>
     <div class="config-inner">
-      <div class="title">Box Breathing</div>
+      <div class="title" data-text="Box Breathing">Box Breathing</div>
       <div class="subtitle">Choose a duration for each phase, then begin.</div>
 
       <div class="preview-stage" aria-label="Preview">
@@ -497,7 +812,7 @@
   const fractalTiles = document.getElementById('fractalTiles');
 
   // Shown under the settings so it's easy to tell whether a phone has the latest version.
-  const BUILD = '2026-12-12 · 6';
+  const BUILD = '2026-12-12 · 7';
   document.getElementById('buildTag').textContent = 'Version ' + BUILD;
 
   /* ---------- Settings (remembered on this device) ---------- */
@@ -1042,8 +1357,8 @@
     let dividers = '', acc = 0;
     durs.slice(0, 3).forEach(d => { acc += d; const x = (acc / total * W).toFixed(1); dividers += `<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="rgba(255,255,255,0.08)" stroke-width="1"/>`; });
     curveGraph.innerHTML = dividers +
-      `<polyline points="0,${H} ${line} ${W},${H}" fill="rgba(106,168,255,0.12)" stroke="none"/>` +
-      `<polyline points="${line}" fill="none" stroke="#8fb6ff" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+      `<polyline points="0,${H} ${line} ${W},${H}" fill="rgba(255,46,200,0.16)" stroke="none"/>` +
+      `<polyline points="${line}" fill="none" stroke="#2ef9ff" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
   }
   function renderTiles() {
     const tile = k => `<button class="tile${settings.shape === k ? ' on' : ''}" data-shape="${k}">` +
