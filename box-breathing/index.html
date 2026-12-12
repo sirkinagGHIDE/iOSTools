@@ -89,20 +89,67 @@
     width: 150px;
     height: 150px;
   }
-  .picker-row {
-    display: flex;
-    gap: 14px;
-    margin-bottom: 26px;
-  }
-  .picker-group {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+  /* iOS-style scroll wheels for the phase durations */
+  .wheels {
+    --ih: 36px;
+    width: 100%;
     background: rgba(255,255,255,0.05);
     border: 1px solid rgba(255,255,255,0.08);
     border-radius: 18px;
-    padding: 14px 10px;
-    width: 96px;
+    padding: 14px 8px 10px;
+    margin-bottom: 14px;
+  }
+  .wheel-heads, .wheel-body {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .wheel-heads .picker-label { margin-bottom: 6px; }
+  .wheel-body {
+    position: relative;
+    height: calc(var(--ih) * 5);
+  }
+  .wheel-band {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(50% - var(--ih) / 2);
+    height: var(--ih);
+    background: rgba(255,255,255,0.09);
+    border-radius: 10px;
+    pointer-events: none;
+  }
+  .wheel {
+    position: relative;
+    height: 100%;
+    overflow-y: scroll;
+    scroll-snap-type: y mandatory;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    scrollbar-width: none;
+    perspective: 380px;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 32%, #000 68%, transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0%, #000 32%, #000 68%, transparent 100%);
+  }
+  .wheel::-webkit-scrollbar { display: none; }
+  .wheel-pad { height: calc(var(--ih) * 2); }
+  .wheel-item {
+    height: var(--ih);
+    scroll-snap-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 21px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: #f2f4f8;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .wheel-item .u {
+    font-size: 13px;
+    color: #9aa1b8;
+    margin-left: 5px;
   }
   .picker-label {
     font-size: 12px;
@@ -112,21 +159,6 @@
     margin-bottom: 10px;
     text-align: center;
   }
-  select {
-    appearance: none;
-    -webkit-appearance: none;
-    background: rgba(255,255,255,0.08);
-    color: #f2f4f8;
-    border: none;
-    border-radius: 10px;
-    font-size: 20px;
-    font-weight: 600;
-    padding: 10px 8px;
-    width: 100%;
-    text-align: center;
-    text-align-last: center;
-  }
-  select:focus { outline: none; }
 
   .section {
     width: 100%;
@@ -380,18 +412,17 @@
         <div id="preview" class="shape"></div>
       </div>
 
-      <div class="picker-row">
-        <div class="picker-group">
+      <div class="wheels">
+        <div class="wheel-heads">
           <div class="picker-label">Breathe In</div>
-          <select id="inhaleSelect"></select>
-        </div>
-        <div class="picker-group">
           <div class="picker-label">Hold</div>
-          <select id="holdSelect"></select>
-        </div>
-        <div class="picker-group">
           <div class="picker-label">Breathe Out</div>
-          <select id="exhaleSelect"></select>
+        </div>
+        <div class="wheel-body">
+          <div class="wheel-band"></div>
+          <div class="wheel" id="inhaleSelect" aria-label="Breathe in seconds"></div>
+          <div class="wheel" id="holdSelect" aria-label="Hold seconds"></div>
+          <div class="wheel" id="exhaleSelect" aria-label="Breathe out seconds"></div>
         </div>
       </div>
 
@@ -466,7 +497,7 @@
   const fractalTiles = document.getElementById('fractalTiles');
 
   // Shown under the settings so it's easy to tell whether a phone has the latest version.
-  const BUILD = '2026-12-12 · 5';
+  const BUILD = '2026-12-12 · 6';
   document.getElementById('buildTag').textContent = 'Version ' + BUILD;
 
   /* ---------- Settings (remembered on this device) ---------- */
@@ -483,18 +514,47 @@
     try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ }
   }
 
-  function fillOptions(select, max, defaultVal) {
-    for (let i = 1; i <= max; i++) {
-      const opt = document.createElement('option');
-      opt.value = i;
-      opt.textContent = i + ' sec';
-      if (i === defaultVal) opt.selected = true;
-      select.appendChild(opt);
+  /* Scroll wheel, iOS picker style. Scrolls with momentum and snaps to a
+     value; items curve away from the centre band like a drum. Exposes
+     .value and fires 'change' once the wheel settles, like a <select>. */
+  function makeWheel(el, min, max, initial) {
+    const H = 36;
+    let html = '<div class="wheel-pad"></div>';
+    for (let v = min; v <= max; v++) html += `<div class="wheel-item" data-v="${v}">${v}<span class="u">sec</span></div>`;
+    el.innerHTML = html + '<div class="wheel-pad"></div>';
+    const items = [...el.querySelectorAll('.wheel-item')];
+    const indexNow = () => Math.max(0, Math.min(items.length - 1, Math.round(el.scrollTop / H)));
+    let committed = initial;
+    Object.defineProperty(el, 'value', { get: () => String(min + indexNow()) });
+
+    function shade() {
+      const top = el.scrollTop;
+      items.forEach((it, i) => {
+        const d = (i * H - top) / H;                 // rows from the centre band
+        if (Math.abs(d) > 3) return;
+        it.style.transform = `rotateX(${(-d * 20).toFixed(1)}deg)`;
+        it.style.opacity = Math.max(0.25, 1 - Math.abs(d) * 0.32).toFixed(2);
+      });
     }
+    let raf = 0, settle = 0;
+    el.addEventListener('scroll', () => {
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; shade(); });
+      clearTimeout(settle);
+      settle = setTimeout(() => {
+        const v = min + indexNow();
+        if (v !== committed) { committed = v; el.dispatchEvent(new Event('change')); }
+      }, 140);
+    }, { passive: true });
+    el.addEventListener('click', e => {
+      const it = e.target.closest('.wheel-item');
+      if (it) el.scrollTo({ top: (+it.dataset.v - min) * H, behavior: 'smooth' });
+    });
+    el.scrollTop = (initial - min) * H;
+    shade();
   }
-  fillOptions(inhaleSelect, 30, settings.inhale);
-  fillOptions(holdSelect, 30, settings.hold);
-  fillOptions(exhaleSelect, 30, settings.exhale);
+  makeWheel(inhaleSelect, 1, 30, settings.inhale);
+  makeWheel(holdSelect, 1, 30, settings.hold);
+  makeWheel(exhaleSelect, 1, 30, settings.exhale);
 
   const MIN_SCALE = 0.02;
   const MAX_SCALE = 1;
@@ -698,6 +758,38 @@
     return finishSegs(segs, [0, 0]);
   }
 
+  function spiralModel() {
+    // Arms leave the centre and curl tighter toward their tips (a fiddlehead).
+    // Along each arm smaller arms sprout and curl the other way, and so on:
+    // every curl is a scaled copy of its parent.
+    const segs = [], ARMS = 5, MAX_DEPTH = 2;
+    (function arm(x, y, a, len, dir, w, depth, dist) {
+      const n = Math.max(8, Math.round(len / 0.012)), st = len / n;
+      const every = Math.round(n / 5);
+      for (let i = 0; i < n; i++) {
+        const u = i / n;
+        a += dir * st * (1.1 + 24 * u * u) / len;        // curvature rises toward the tip
+        const nx = x + Math.cos(a) * st, ny = y + Math.sin(a) * st;
+        const wi = w * (1 - 0.7 * u);
+        segs.push({ x1: x, y1: y, x2: nx, y2: ny, b: dist + i * st, e: dist + (i + 1) * st, w: wi });
+        if (depth < MAX_DEPTH && i > 0 && i % every === 0 && u < 0.75) {
+          arm(nx, ny, a - dir * 0.95, len * 0.42, -dir, wi * 0.7, depth + 1, dist + (i + 1) * st);
+        }
+        x = nx; y = ny;
+      }
+    })(0, 0, 0, 1, 1, 0.032, 0, 0);
+    // copy the first arm around the centre
+    const one = segs.slice();
+    for (let k = 1; k < ARMS; k++) {
+      const c = Math.cos(k * 2 * Math.PI / ARMS), sn = Math.sin(k * 2 * Math.PI / ARMS);
+      one.forEach(q => segs.push({
+        x1: q.x1 * c - q.y1 * sn, y1: q.x1 * sn + q.y1 * c,
+        x2: q.x2 * c - q.y2 * sn, y2: q.x2 * sn + q.y2 * c, b: q.b, e: q.e, w: q.w
+      }));
+    }
+    return finishSegs(segs, [0, 0]);
+  }
+
   function treeModel() {
     const segs = [], depth = 10;
     (function rec(x, y, ang, len, lvl, dist) {
@@ -812,6 +904,7 @@
                   `<circle cx="${f(x)}" cy="${f(y)}" r="0.47" fill="currentColor" fill-opacity="0.75"/>`).join('') +
                   `<circle cx="0" cy="0" r="0.36" fill="currentColor"/>` },
     mycelium:   { label: 'Mycelium',   fractal: true, reseed: true, grow: myceliumModel,   icon: m => segIconSvg(growModel('mycelium'), m) },
+    spiral:     { label: 'Spiral',     fractal: true, grow: spiralModel,     icon: m => segIconSvg(growModel('spiral'), m) },
     tree:       { label: 'Tree',       fractal: true, grow: treeModel,       icon: m => segIconSvg(growModel('tree'), m) },
     dragon:     { label: 'Dragon',     fractal: true, grow: dragonModel,     icon: m => segIconSvg(growModel('dragon'), m) },
     koch:       { label: 'Snowflake',  fractal: true, grow: kochModel,       icon: () => fillPath(kochPath(4)) },
