@@ -470,22 +470,32 @@ let FRONT;
   const { creases } = petalFold(st, FRONT, 2.6);
   st.creases = creases;
 }
-/* ---------------- STEP 8 — turn over, repeat on the back: bird base ---------------- */
+/* ---------------- STEP 8 — turn over, repeat the precreases on the back ---------------- */
+let BACK;
 {
   const st = step({
-    title: 'Turn over and repeat: bird base',
-    instruction: 'Turn the model over. Repeat steps 4–7 on this side: kite fold, fold the triangle down, unfold both, then petal fold. This is the bird base.',
-    camera: cam([0.7, -2.6, 3.0], [0, 0.3, 0.2]),
+    title: 'Turn over and repeat the creases',
+    instruction: 'Turn the model over. Repeat steps 4–6 on this side: kite fold, fold the triangle down, then unfold both.',
+    camera: cam([0.55, -2.3, 2.5], [0, 0, 0]),
   });
   turnOverKF(st, { kf: { duration: 1.2 } });
-  const BACK = topCorner();
+  BACK = topCorner();
   const lv0 = levels.slice();
-  const kops = kiteFold(st, BACK, 1.2);
+  const kops = kiteFold(st, BACK, 1.3);
   const lv1 = levels.slice();
-  const top = triangleFold(st, BACK, 1.0);
-  undo(st, [top], lv1, 0.8);
-  undo(st, kops, lv0, 0.9);
-  petalFold(st, BACK, 2.4);
+  const top = triangleFold(st, BACK, 1.1);
+  undo(st, [top], lv1, 0.9);
+  undo(st, kops, lv0, 1.0);
+}
+/* ---------------- STEP 9 — petal fold the back: bird base ---------------- */
+{
+  const st = step({
+    title: 'Petal fold: bird base',
+    instruction: 'Petal fold this side as in step 7: lift the bottom corner up along the horizontal crease and fold the sides in. This is the bird base.',
+    camera: cam([0.7, -2.6, 3.0], [0, 0.3, 0.2]),
+  });
+  const { creases } = petalFold(st, BACK, 2.6);
+  st.creases = creases;
 }
 
 /* ---------------- checks ---------------- */
