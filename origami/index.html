@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f1ec">
+<title>Origami 3D — animated instructions</title>
+<style>
+  :root {
+    --bg: #f4f1ec;
+    --panel: #ffffff;
+    --line: #e4ded4;
+    --text: #1f1c19;
+    --muted: #7a7268;
+    --accent: #1f6feb;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  #app { display: flex; width: 100vw; height: 100dvh; }
+  #viewport { position: relative; flex: 1; min-width: 0; min-height: 0; }
+  #viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .overlay { position: absolute; display: flex; gap: 8px; align-items: center; }
+  #ov-tr { top: 12px; right: 12px; }
+  #ov-bl { left: 12px; bottom: 12px; }
+  #panel {
+    width: 340px; flex-shrink: 0; overflow-y: auto;
+    background: var(--panel); border-left: 1px solid var(--line);
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  select, button {
+    font: inherit; color: var(--text);
+    border: 1px solid var(--line); background: #fff; border-radius: 10px;
+    min-height: 44px; padding: 0 12px;
+  }
+  button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button:active { background: #f1ede6; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:active { filter: brightness(.92); }
+  .meta { font-size: 13px; color: var(--muted); letter-spacing: .02em; text-transform: uppercase; }
+  h2 { margin: 2px 0 0; font-size: 20px; line-height: 1.25; }
+  #instruction { margin: 0; line-height: 1.45; }
+  .progress { height: 4px; background: #eee8df; border-radius: 2px; overflow: hidden; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  label.inline { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+  input[type=range] { flex: 1; }
+  input[type=checkbox] { width: 22px; height: 22px; }
+  .legend { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+  .legend svg { vertical-align: middle; margin-right: 8px; }
+  .badge {
+    font-size: 12px; padding: 6px 10px; border-radius: 999px;
+    background: rgba(255,255,255,.85); border: 1px solid var(--line);
+  }
+  .badge.ok { color: #1a7f37; }
+  .badge.bad { color: #b42318; border-color: #f2b8b5; }
+  .phase { font-size: 12px; color: var(--muted); }
+  #err { display: none; position: absolute; inset: 0; padding: 24px; background: #fff; color: #b42318; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 13px; }
+  @media (max-width: 760px), (orientation: portrait) and (max-width: 1024px) {
+    #app { flex-direction: column; }
+    #viewport { flex: 0 0 56dvh; }
+    #panel { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="viewport">
+    <div class="overlay" id="ov-tr"><button id="resetView" title="Return to this step's camera">Reset view</button></div>
+    <div class="overlay" id="ov-bl"><span class="badge" id="validatorBadge">Validating…</span></div>
+    <div id="err"></div>
+  </div>
+  <aside id="panel">
+    <select id="modelSelect" aria-label="Model"></select>
+    <div>
+      <div class="meta" id="stepMeta">Step – / –</div>
+      <h2 id="stepTitle"></h2>
+    </div>
+    <p id="instruction"></p>
+    <div class="progress"><div id="progressBar"></div></div>
+    <div class="phase" id="phase"></div>
+    <div class="row">
+      <button id="prevBtn" aria-label="Previous step">◀ Prev</button>
+      <button id="playBtn" class="primary" aria-label="Play or pause">Pause</button>
+      <button id="nextBtn" aria-label="Next step">Next ▶</button>
+    </div>
+    <label class="inline">Speed <input id="speed" type="range" min="0.25" max="2" step="0.25" value="1"><span id="speedVal">1×</span></label>
+    <label class="inline"><input id="showAll" type="checkbox"> Show all creases</label>
+    <select id="stepSelect" aria-label="Jump to step"></select>
+    <div class="legend">
+      <div><svg width="60" height="6"><line x1="0" y1="3" x2="60" y2="3" stroke="#1d1a17" stroke-width="2" stroke-dasharray="7 5"/></svg>Valley fold (fold toward you)</div>
+      <div><svg width="60" height="6"><line x1="0" y1="3" x2="60" y2="3" stroke="#1d1a17" stroke-width="2" stroke-dasharray="7 4 1.5 4"/></svg>Mountain fold (fold away)</div>
+      <div><svg width="60" height="6"><line x1="0" y1="3" x2="60" y2="3" stroke="#1d1a17" stroke-opacity=".3" stroke-width="2"/></svg>Existing crease</div>
+    </div>
+  </aside>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* =====================================================================
+   MODEL DATA
+   ---------------------------------------------------------------------
+   Coordinates ("model space"): the sheet lies on the table in the XY
+   plane, x to the right, y away from the viewer (up on a paper diagram),
+   z up off the table. The default sheet spans -1..1.
+
+   creasePattern: FOLD-compatible (github.com/edemaine/fold):
+     vertices_coords  [[x,y], ...]
+     faces_vertices   [[v,v,v], ...]   (any winding; engine makes CCW so the
+                                        face normal (+z when flat) = FRONT/colored side)
+     edges_vertices   [[a,b], ...]     (optional; derived from faces if missing)
+     edges_assignment ['B'|'M'|'V'|'F'|'U', ...]
+   Every crease the model ever uses must be an edge, so each face is rigid.
+
+   steps[i].keyframes: list of transitions. Each transition produces the next
+   complete state (vertex positions); step i's last state is step i+1's first.
+   A transition is one of:
+     { hinges: [ { vertices:[..] | faces:[..] | vertices:'all',
+                   axis:[va,vb] | axisPoints:[[x,y,z],[x,y,z]],
+                   angle: degrees (right-hand rule about va->vb),
+                   lift: optional z-arc height, arrow:false to hide arrow } ] }
+         Rigid rotation(s). Several hinges in one transition are applied in
+         order at the same t, each axis read from the already-moved positions
+         (a kinematic chain).
+     { turnOver: 'horizontal' | 'vertical' }   flip the whole model
+     { positions: [[x,y,z], ...], relax: true } hand-set target state, vertex
+         interpolation + edge-length relaxation (use for short segments only)
+   Optional per transition: duration (s), layers {faceIndex: stackLevel}
+   (higher = nearer +z; only needed where faces end up coincident),
+   creases: [{edge:[va,vb], type:'V'|'M'}] to override auto crease marks,
+   arrows: [{axis|axisPoints, from: vertexIndex, angle, lift}] to override.
+   Step options: title, instruction, camera {position, target} (model space),
+   duration (default fold time), loop: 'gif' (default) | 'pingpong'.
+   ===================================================================== */
+const MODELS = {
+  engineTest: {
+    name: 'Engine test — one diagonal valley fold',
+    creasePattern: {
+      vertices_coords: [[-1, -1], [1, -1], [1, 1], [-1, 1]],
+      faces_vertices: [[0, 1, 2], [0, 2, 3]],
+      edges_vertices: [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2]],
+      edges_assignment: ['B', 'B', 'B', 'B', 'V'],
+    },
+    steps: [
+      {
+        title: 'Valley fold along the diagonal',
+        instruction: 'Colored side up. Fold the top-left corner over to the bottom-right corner, folding along the diagonal.',
+        camera: { position: [0.9, -3.4, 3.3], target: [0, 0.1, 0.1] },
+        duration: 2.0,
+        keyframes: [
+          { hinges: [{ vertices: [3], axis: [0, 2], angle: 180 }], layers: { 1: 1 } },
+        ],
+      },
+    ],
+  },
+};
+
+/* =====================================================================
+   ENGINE — compile model data into states
+   ===================================================================== */
+const DEG = Math.PI / 180;
+const LAYER_EPS = 0.004;       // gap between stacked layers, for a 2-unit sheet
+const HOLD_START = 0.6, HOLD_END = 0.8;
+const DEFAULT_CAMERA = { position: [0.6, -3.4, 3.4], target: [0, 0, 0] };
+
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+const _d = new THREE.Vector3(), _q = new THREE.Quaternion();
+
+function vget(P, i, out) { return out.set(P[3 * i], P[3 * i + 1], P[3 * i + 2]); }
+function vset(P, i, v) { P[3 * i] = v.x; P[3 * i + 1] = v.y; P[3 * i + 2] = v.z; }
+
+function compileModel(src) {
+  const cp = src.creasePattern;
+  const V2 = cp.vertices_coords.map(p => [p[0], p[1]]);
+  const nV = V2.length;
+  const faces = cp.faces_vertices.map(f => {
+    let a = 0;
+    for (let i = 0; i < f.length; i++) {
+      const p = V2[f[i]], q = V2[f[(i + 1) % f.length]];
+      a += p[0] * q[1] - q[0] * p[1];
+    }
+    return a < 0 ? f.slice().reverse() : f.slice();
+  });
+  const nF = faces.length;
+
+  const key = (a, b) => (a < b ? a + ',' + b : b + ',' + a);
+  const edgeIndex = new Map(), edges = [], assign = [];
+  (cp.edges_vertices || []).forEach((e, i) => {
+    edgeIndex.set(key(e[0], e[1]), edges.length);
+    edges.push([e[0], e[1]]);
+    assign.push((cp.edges_assignment || [])[i] || 'U');
+  });
+  const edgeFaces = edges.map(() => []);
+  faces.forEach((f, fi) => f.forEach((a, j) => {
+    const b = f[(j + 1) % f.length];
+    let ei = edgeIndex.get(key(a, b));
+    if (ei === undefined) {
+      ei = edges.length; edgeIndex.set(key(a, b), ei);
+      edges.push([a, b]); assign.push('U'); edgeFaces.push([]);
+    }
+    edgeFaces[ei].push(fi);
+  }));
+  edgeFaces.forEach((fl, i) => { if (fl.length === 1) assign[i] = 'B'; });
+
+  const d2 = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  const restLen = edges.map(([a, b]) => d2(V2[a], V2[b]));
+  // Length constraints: all edges, plus face diagonals so polygons stay rigid.
+  const cons = edges.map(([a, b], i) => [a, b, restLen[i], i]);
+  faces.forEach(f => {
+    if (f.length <= 3) return;
+    for (let i = 0; i < f.length; i++) for (let j = i + 2; j < f.length; j++) {
+      if (i === 0 && j === f.length - 1) continue;
+      cons.push([f[i], f[j], d2(V2[f[i]], V2[f[j]]), -1]);
+    }
+  });
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  V2.forEach(([x, y]) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); });
+  const scale = Math.max(maxX - minX, maxY - minY) / 2;
+
+  const flat = new Float64Array(nV * 3);
+  V2.forEach((p, i) => { flat[3 * i] = p[0]; flat[3 * i + 1] = p[1]; });
+
+  const tris = [];
+  faces.forEach((f, fi) => { for (let j = 1; j < f.length - 1; j++) tris.push([fi, f[0], f[j], f[j + 1]]); });
+
+  const M = { src, name: src.name, nV, nF, V2, faces, edges, assign, edgeFaces, edgeIndex, key,
+              restLen, cons, scale, flat, tris, steps: [] };
+  M.scratch = new Float64Array(nV * 3);
+
+  let state = flat;
+  let sigma = new Float32Array(nF);         // signed layer offset along each face normal
+  src.steps.forEach((step, si) => {
+    const cam = step.camera || DEFAULT_CAMERA;
+    const viewDir = new THREE.Vector3().fromArray(cam.position).sub(new THREE.Vector3().fromArray(cam.target)).normalize();
+    const st = { src: step, index: si, states: [state], sigmas: [sigma], segs: [], camera: cam,
+                 loop: step.loop || 'gif' };
+    const kfs = step.keyframes || [];
+    const defDur = (step.duration ?? 2.0) / Math.max(1, kfs.length);
+    kfs.forEach((kf, ki) => {
+      const seg = compileSegment(M, kf, state, sigma, viewDir, si, ki);
+      seg.duration = kf.duration ?? defDur;
+      const out = new Float64Array(nV * 3);
+      evalSegment(M, seg, state, 1, out);
+      seg.sigmaEnd = endSigma(M, kf, seg, state, out, sigma);
+      state = out; sigma = seg.sigmaEnd;
+      st.states.push(state); st.sigmas.push(sigma); st.segs.push(seg);
+    });
+    st.foldDur = st.segs.reduce((s, g) => s + g.duration, 0) || 0.001;
+    // Crease marks for this step: explicit step.creases, else union of segment creases.
+    st.active = new Map();
+    if (step.creases) step.creases.forEach(c => addCrease(M, st.active, c));
+    else st.segs.forEach(g => g.creases.forEach((t, e) => { if (!st.active.has(e)) st.active.set(e, t); }));
+    M.steps.push(st);
+  });
+
+  // Existing creases: any edge folded (non-flat dihedral) in a state of an earlier step.
+  const folded = new Uint8Array(edges.length);
+  M.steps.forEach(st => {
+    st.past = [];
+    for (let e = 0; e < edges.length; e++) if (folded[e] && !st.active.has(e)) st.past.push(e);
+    st.states.forEach(s => markFolded(M, s, folded));
+  });
+  return M;
+}
+
+function addCrease(M, map, c) {
+  const e = M.edgeIndex.get(M.key(c.edge[0], c.edge[1]));
+  if (e === undefined) console.warn('[model] crease edge not in crease pattern:', c.edge);
+  else map.set(e, c.type);
+}
+
+function faceNormal(M, P, f, out) {
+  const fv = M.faces[f];
+  vget(P, fv[0], _a); vget(P, fv[1], _b); vget(P, fv[2], _c);
+  return out.copy(_b).sub(_a).cross(_c.sub(_a)).normalize();
+}
+function faceCentroid(M, P, f, out) {
+  out.set(0, 0, 0);
+  for (const v of M.faces[f]) out.add(vget(P, v, _a));
+  return out.multiplyScalar(1 / M.faces[f].length);
+}
+
+function markFolded(M, P, folded) {
+  const n1 = new THREE.Vector3(), n2 = new THREE.Vector3();
+  M.edgeFaces.forEach((fl, e) => {
+    if (fl.length !== 2) return;
+    faceNormal(M, P, fl[0], n1); faceNormal(M, P, fl[1], n2);
+    if (n1.dot(n2) < Math.cos(1 * DEG)) folded[e] = 1;
+  });
+}
+
+function bbox(P) {
+  const b = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+  for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) {
+    b.min[k] = Math.min(b.min[k], P[i + k]); b.max[k] = Math.max(b.max[k], P[i + k]);
+  }
+  return b;
+}
+
+function axisAt(op, P, A, B) {
+  if (op.pa) { A.fromArray(op.pa); B.fromArray(op.pb); }
+  else { vget(P, op.va, A); vget(P, op.vb, B); }
+}
+
+function compileHinge(M, h, s0, where) {
+  const mask = new Uint8Array(M.nV);
+  if (h.vertices === 'all') mask.fill(1);
+  else (h.vertices || []).forEach(v => { mask[v] = 1; });
+  (h.faces || []).forEach(f => M.faces[f].forEach(v => { mask[v] = 1; }));
+  const op = { angle: h.angle * DEG, lift: (h.lift || 0), va: -1, vb: -1, pa: null, pb: null,
+               arrow: h.arrow !== false, list: [], faceMoved: new Uint8Array(M.nF) };
+  if (h.axis) { op.va = h.axis[0]; op.vb = h.axis[1]; }
+  else if (h.axisPoints) { op.pa = h.axisPoints[0]; op.pb = h.axisPoints[1]; }
+  else throw new Error(`${where}: hinge needs axis or axisPoints`);
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), k = new THREE.Vector3(), p = new THREE.Vector3();
+  axisAt(op, s0, A, B);
+  k.copy(B).sub(A).normalize();
+  const onAxis = new Uint8Array(M.nV);
+  let far = -1, farD = -1;
+  for (let v = 0; v < M.nV; v++) {
+    vget(s0, v, p).sub(A);
+    const dist = p.clone().sub(k.clone().multiplyScalar(p.dot(k))).length();
+    if (dist < 1e-6 * M.scale) onAxis[v] = 1;
+    if (mask[v] && !onAxis[v]) { op.list.push(v); if (dist > farD) { farD = dist; far = v; } }
+  }
+  M.faces.forEach((f, fi) => { if (f.some(v => mask[v] && !onAxis[v])) op.faceMoved[fi] = 1; });
+  op.arrowFrom = h.arrowFrom ?? far;
+  return op;
+}
+
+function compileSegment(M, kf, s0, sigma0, viewDir, si, ki) {
+  const where = `step ${si + 1}, keyframe ${ki + 1}`;
+  const seg = { kind: null, ops: [], creases: new Map(), arrowSpecs: [], turnOver: false };
+  let hinges = kf.hinges;
+  if (kf.turnOver) {
+    const b = bbox(s0);
+    const cx = (b.min[0] + b.max[0]) / 2, cy = (b.min[1] + b.max[1]) / 2, cz = (b.min[2] + b.max[2]) / 2;
+    const horiz = kf.turnOver !== 'vertical';
+    const R = horiz ? (b.max[0] - b.min[0]) / 2 : (b.max[1] - b.min[1]) / 2;
+    hinges = [{
+      vertices: 'all',
+      axisPoints: horiz ? [[cx, cy - 1, cz], [cx, cy + 1, cz]] : [[cx - 1, cy, cz], [cx + 1, cy, cz]],
+      angle: horiz ? -180 : 180,         // right/near edge lifts up toward the viewer
+      lift: R * 1.05,                     // keeps the sheet above the table while it turns
+    }];
+    seg.turnOver = true;
+  }
+  if (hinges) {
+    seg.kind = 'hinge';
+    seg.ops = hinges.map(h => compileHinge(M, h, s0, where));
+  } else if (kf.positions) {
+    if (kf.positions.length !== M.nV) throw new Error(`${where}: positions has ${kf.positions.length} vertices, expected ${M.nV}`);
+    seg.kind = 'lerp';
+    seg.target = new Float64Array(M.nV * 3);
+    kf.positions.forEach((p, i) => { seg.target[3 * i] = p[0]; seg.target[3 * i + 1] = p[1]; seg.target[3 * i + 2] = p[2] || 0; });
+    seg.relax = kf.relax !== false;
+  } else {
+    throw new Error(`${where}: keyframe needs hinges, turnOver or positions`);
+  }
+
+  // Crease marks.
+  if (kf.creases) kf.creases.forEach(c => addCrease(M, seg.creases, c));
+  else if (seg.kind === 'hinge' && !seg.turnOver) {
+    const half = new Float64Array(M.nV * 3);
+    evalSegment(M, seg, s0, 0.5, half);
+    const n = new THREE.Vector3(), cm = new THREE.Vector3(), mid = new THREE.Vector3();
+    seg.ops.forEach(op => {
+      M.edgeFaces.forEach((fl, e) => {
+        if (fl.length !== 2 || seg.creases.has(e)) return;
+        const m0 = op.faceMoved[fl[0]], m1 = op.faceMoved[fl[1]];
+        if (m0 === m1) return;
+        const fs = m0 ? fl[1] : fl[0], fm = m0 ? fl[0] : fl[1];
+        faceNormal(M, half, fs, n);
+        if (n.dot(viewDir) < 0) n.negate();
+        faceCentroid(M, half, fm, cm);
+        const [a, b] = M.edges[e];
+        vget(half, a, _a); vget(half, b, _b); mid.copy(_a).add(_b).multiplyScalar(0.5);
+        seg.creases.set(e, cm.sub(mid).dot(n) >= 0 ? 'V' : 'M');
+      });
+    });
+  }
+
+  // Arrows.
+  if (kf.arrows) {
+    kf.arrows.forEach(a => {
+      const op = compileHinge(M, { vertices: [a.from], axis: a.axis, axisPoints: a.axisPoints, angle: a.angle, lift: a.lift }, s0, where);
+      op.arrowFrom = a.from;
+      seg.arrowSpecs.push(op);
+    });
+  } else if (seg.kind === 'hinge') {
+    seg.ops.forEach(op => { if (op.arrow && op.arrowFrom >= 0) seg.arrowSpecs.push(op); });
+  }
+  seg.viewDir = viewDir;
+  return seg;
+}
+
+// Layer offsets are stored as sigma (signed multiple of LAYER_EPS along the face's
+// own current normal), so they travel rigidly with the face during rotations.
+function endSigma(M, kf, seg, P0, P1, sigma0) {
+  const s1 = Float32Array.from(sigma0);
+  const n = new THREE.Vector3();
+  const sgn = (P, f) => (faceNormal(M, P, f, n).z >= 0 ? 1 : -1);
+  const setLevel = (f, level) => { s1[f] = level * sgn(P1, f); };
+  if (seg.turnOver) {
+    // Stack level (height order in +z) before the flip; invert it after, so the
+    // bottom layer stays on the table and the top layer becomes the bottom one.
+    const lv = Array.from(sigma0, (s, f) => s * sgn(P0, f));
+    const lo = Math.min(...lv), hi = Math.max(...lv);
+    lv.forEach((l, f) => setLevel(f, lo + hi - l));
+  }
+  if (kf.layers) {
+    if (Array.isArray(kf.layers)) kf.layers.forEach((l, f) => setLevel(f, l));
+    else for (const f in kf.layers) setLevel(+f, kf.layers[f]);
+  }
+  return s1;
+}
+
+function relax(M, P, iters) {
+  const cons = M.cons;
+  for (let it = 0; it < iters; it++) {
+    for (let c = 0; c < cons.length; c++) {
+      const a = 3 * cons[c][0], b = 3 * cons[c][1], L = cons[c][2];
+      const dx = P[b] - P[a], dy = P[b + 1] - P[a + 1], dz = P[b + 2] - P[a + 2];
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d < 1e-12) continue;
+      const k = (d - L) / d * 0.5;
+      P[a] += k * dx; P[a + 1] += k * dy; P[a + 2] += k * dz;
+      P[b] -= k * dx; P[b + 1] -= k * dy; P[b + 2] -= k * dz;
+    }
+  }
+}
+
+// Evaluate a transition at t in [0,1] (t already eased). Writes positions to out.
+function evalSegment(M, seg, s0, t, out) {
+  out.set(s0);
+  if (seg.kind === 'hinge') {
+    const A = _a, B = _b, k = _c, p = _d;
+    for (const op of seg.ops) {
+      axisAt(op, out, A, B);
+      k.copy(B).sub(A).normalize();
+      _q.setFromAxisAngle(k, op.angle * t);
+      const lz = op.lift * Math.sin(Math.PI * t);
+      const ax = A.x, ay = A.y, az = A.z;
+      for (const v of op.list) {
+        vget(out, v, p);
+        p.x -= ax; p.y -= ay; p.z -= az;
+        p.applyQuaternion(_q);
+        out[3 * v] = p.x + ax; out[3 * v + 1] = p.y + ay; out[3 * v + 2] = p.z + az + lz;
+      }
+    }
+  } else if (seg.kind === 'lerp') {
+    const T = seg.target;
+    for (let i = 0; i < out.length; i++) out[i] = s0[i] + (T[i] - s0[i]) * t;
+    if (seg.relax && t > 0 && t < 1) relax(M, out, 40);
+  }
+  return out;
+}
+
+/* =====================================================================
+   VALIDATOR — every constraint (edges + face diagonals) must keep its
+   flat length within 2% in every keyframe and at sampled points along
+   every transition. Also checks step-to-step continuity.
+   ===================================================================== */
+const LEN_TOL = 0.02;
+function checkLengths(M, P, label, out) {
+  for (const [a, b, L, e] of M.cons) {
+    const dx = P[3 * b] - P[3 * a], dy = P[3 * b + 1] - P[3 * a + 1], dz = P[3 * b + 2] - P[3 * a + 2];
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const rel = (d - L) / L;
+    if (Math.abs(rel) > LEN_TOL) {
+      out.push({ label, a, b, edge: e, len: d, rest: L, rel });
+    }
+  }
+}
+function validateModel(M) {
+  const v = [];
+  let checks = 0;
+  const tmp = new Float64Array(M.nV * 3);
+  M.steps.forEach((st, si) => {
+    st.states.forEach((s, k) => { checkLengths(M, s, `step ${si + 1}, keyframe state ${k}`, v); checks++; });
+    st.segs.forEach((seg, k) => {
+      for (let i = 1; i < 8; i++) {
+        const t = i / 8;
+        evalSegment(M, seg, st.states[k], t, tmp);
+        checkLengths(M, tmp, `step ${si + 1}, transition ${k + 1} at t=${t.toFixed(3)}`, v); checks++;
+      }
+    });
+    if (si > 0) {
+      const prev = M.steps[si - 1].states.at(-1), cur = st.states[0];
+      let maxd = 0; for (let i = 0; i < cur.length; i++) maxd = Math.max(maxd, Math.abs(prev[i] - cur[i]));
+      if (maxd > 1e-9) v.push({ label: `step ${si + 1} start differs from step ${si} end by ${maxd}`, continuity: true });
+    }
+  });
+  return { violations: v, checks };
+}
+function reportValidation(M, res) {
+  const tag = `[validator] ${M.name}`;
+  if (!res.violations.length) {
+    console.info(`${tag}: OK — ${res.checks} states checked, every edge within ${LEN_TOL * 100}% of its flat length; steps are continuous.`);
+  } else {
+    console.group(`${tag}: ${res.violations.length} violation(s)`);
+    res.violations.slice(0, 200).forEach(x => {
+      if (x.continuity) console.warn(x.label);
+      else console.warn(`${x.label}: ${x.edge >= 0 ? 'edge ' + x.edge : 'face diagonal'} (v${x.a}–v${x.b}) length ${x.len.toFixed(4)} vs flat ${x.rest.toFixed(4)} (${(x.rel * 100).toFixed(1)}%)`);
+    });
+    console.groupEnd();
+  }
+}
+// Proves the validator catches the classic bug: lerping a 180° fold shrinks the paper.
+function validatorSelfTest() {
+  const M = compileModel({
+    name: 'self-test',
+    creasePattern: { vertices_coords: [[-1, -1], [1, -1], [1, 1], [-1, 1]], faces_vertices: [[0, 1, 2], [0, 2, 3]] },
+    steps: [{ keyframes: [{ positions: [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [1, -1, 0]], relax: false }] }],
+  });
+  const res = validateModel(M);
+  const ok = res.violations.length > 0;
+  (ok ? console.info : console.error)(`[validator self-test] ${ok ? 'PASS' : 'FAIL'}: naive vertex lerp of a 180° fold ${ok ? 'flagged ' + res.violations.length + ' violations (worst ' + (Math.min(...res.violations.map(x => x.rel)) * 100).toFixed(1) + '%)' : 'was NOT flagged'}`);
+  return ok;
+}
+
+/* =====================================================================
+   RENDERER
+   ===================================================================== */
+const COLORS = { front: 0xc8372d, back: 0xf3ead8, crease: 0x1d1a17, arrow: 0x1f6feb, table: 0xe8e3da };
+const isTouch = matchMedia('(pointer: coarse)').matches;
+
+const viewportEl = document.getElementById('viewport');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+viewportEl.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf4f1ec);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 60);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.minDistance = 1.2;
+controls.maxDistance = 12;
+controls.maxPolarAngle = Math.PI * 0.49;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd9d0c3, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.7);
+sun.position.set(-2.2, 6, 3.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
+Object.assign(sun.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6, near: 1, far: 14 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.002;
+scene.add(sun);
+
+const table = new THREE.Mesh(new THREE.CircleGeometry(12, 64), new THREE.MeshStandardMaterial({ color: COLORS.table, roughness: 1 }));
+table.rotation.x = -Math.PI / 2;
+table.position.y = -0.012;
+table.receiveShadow = true;
+scene.add(table);
+
+// Model space -> world: (x, y, z) -> (x, z, -y)
+const paperGroup = new THREE.Group();
+paperGroup.rotation.x = -Math.PI / 2;
+scene.add(paperGroup);
+const m2w = p => new THREE.Vector3(p[0], p[2], -p[1]);
+
+/* Dashed ribbons drawn on the paper surface: half the width lies in each
+   adjacent face, so the line bends with the fold and is visible from both sides. */
+const DASH = { V: [0.06, 0.04], M: [0.06, 0.03, 0.01, 0.03], S: null };
+function dashPieces(len, pattern) {
+  if (!pattern) return [[0, 1]];
+  const per = pattern.reduce((a, b) => a + b, 0);
+  const pieces = [];
+  const n = Math.max(1, Math.round(len / per));
+  const sc = len / (n * per - pattern.at(-1)); // stretch so the line starts and ends on a dash
+  let pos = 0;
+  for (let i = 0; i < n; i++) for (let j = 0; j < pattern.length; j++) {
+    const l = pattern[j] * sc;
+    if (j % 2 === 0) pieces.push([pos / len, Math.min(1, (pos + l) / len)]);
+    pos += l;
+  }
+  return pieces.filter(p => p[0] < 1);
+}
+
+class RibbonLayer {
+  constructor(color, opacity, halfWidth, maxQuads) {
+    this.hw = halfWidth;
+    this.max = maxQuads;
+    this.pos = new Float32Array(maxQuads * 6 * 3);
+    this.geo = new THREE.BufferGeometry();
+    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.mat = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, depthWrite: false });
+    this.mesh = new THREE.Mesh(this.geo, this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 2;
+    this.items = [];
+  }
+  setItems(items) { this.items = items; }   // [{edge, pieces}]
+  update(R) {
+    const { M, P, faceN, faceC, faceOff } = R;
+    const pos = this.pos;
+    let q = 0;
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), dir = new THREE.Vector3(), w = new THREE.Vector3(), tmp = new THREE.Vector3();
+    for (const it of this.items) {
+      const [a, b] = M.edges[it.edge];
+      for (const f of M.edgeFaces[it.edge]) {
+        vget(P, a, A).add(faceOff[f]); vget(P, b, B).add(faceOff[f]);
+        dir.copy(B).sub(A);
+        w.copy(faceN[f]).cross(dir).normalize();
+        if (tmp.copy(faceC[f]).sub(A).dot(w) < 0) w.negate();
+        w.multiplyScalar(this.hw);
+        for (const [u0, u1] of it.pieces) {
+          if (q >= this.max) break;
+          const o = q * 18;
+          const x0 = A.x + dir.x * u0, y0 = A.y + dir.y * u0, z0 = A.z + dir.z * u0;
+          const x1 = A.x + dir.x * u1, y1 = A.y + dir.y * u1, z1 = A.z + dir.z * u1;
+          pos.set([x0, y0, z0, x1, y1, z1, x1 + w.x, y1 + w.y, z1 + w.z,
+                   x0, y0, z0, x1 + w.x, y1 + w.y, z1 + w.z, x0 + w.x, y0 + w.y, z0 + w.z], o);
+          q++;
+        }
+      }
+    }
+    this.geo.setDrawRange(0, q * 6);
+    this.geo.attributes.position.needsUpdate = true;
+  }
+}
+
+class PaperView {
+  constructor(M) {
+    this.M = M;
+    const nT = M.tris.length;
+    this.pos = new Float32Array(nT * 9);
+    this.nrm = new Float32Array(nT * 9);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('normal', new THREE.BufferAttribute(this.nrm, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geo = geo;
+    const common = { roughness: 0.85, metalness: 0 };
+    this.front = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ ...common, color: COLORS.front, side: THREE.FrontSide, shadowSide: THREE.DoubleSide }));
+    this.back = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ ...common, color: COLORS.back, side: THREE.BackSide }));
+    this.front.castShadow = true; this.front.receiveShadow = true;
+    this.back.castShadow = false; this.back.receiveShadow = true;
+    this.front.frustumCulled = this.back.frustumCulled = false;
+    const s = M.scale;
+    this.active = new RibbonLayer(COLORS.crease, 1, 0.0065 * s, 6000);
+    this.past = new RibbonLayer(COLORS.crease, 0.28, 0.004 * s, 3000);
+    this.all = new RibbonLayer(0x2a4d8f, 0.6, 0.004 * s, 6000);
+    this.group = new THREE.Group();
+    this.group.add(this.front, this.back, this.active.mesh, this.past.mesh, this.all.mesh);
+    this.arrowGroup = new THREE.Group();
+    this.group.add(this.arrowGroup);
+    this.faceN = Array.from({ length: M.nF }, () => new THREE.Vector3());
+    this.faceC = Array.from({ length: M.nF }, () => new THREE.Vector3());
+    this.faceOff = Array.from({ length: M.nF }, () => new THREE.Vector3());
+    this.piecesCache = new Map();
+  }
+  pieces(e, type) {
+    const k = e + type;
+    if (!this.piecesCache.has(k)) this.piecesCache.set(k, dashPieces(this.M.restLen[e] / this.M.scale, DASH[type]));
+    return this.piecesCache.get(k);
+  }
+  setStep(st, showAll) {
+    const M = this.M;
+    this.active.setItems([...st.active].map(([e, t]) => ({ edge: e, pieces: this.pieces(e, t) })));
+    this.past.setItems(st.past.map(e => ({ edge: e, pieces: this.pieces(e, 'S') })));
+    const all = [];
+    if (showAll) M.assign.forEach((a, e) => { if (a !== 'B') all.push({ edge: e, pieces: this.pieces(e, a === 'V' ? 'V' : a === 'M' ? 'M' : 'S') }); });
+    this.all.setItems(all);
+    this.all.mesh.visible = showAll;
+  }
+  update(P, sigma) {
+    const M = this.M, eps = LAYER_EPS * M.scale;
+    for (let f = 0; f < M.nF; f++) {
+      faceNormal(M, P, f, this.faceN[f]);
+      this.faceOff[f].copy(this.faceN[f]).multiplyScalar(sigma[f] * eps);
+      faceCentroid(M, P, f, this.faceC[f]).add(this.faceOff[f]);
+    }
+    const pos = this.pos, nrm = this.nrm, v = new THREE.Vector3();
+    M.tris.forEach(([f, a, b, c], i) => {
+      const o = i * 9, off = this.faceOff[f], n = this.faceN[f];
+      vget(P, a, v).add(off); pos[o] = v.x; pos[o + 1] = v.y; pos[o + 2] = v.z;
+      vget(P, b, v).add(off); pos[o + 3] = v.x; pos[o + 4] = v.y; pos[o + 5] = v.z;
+      vget(P, c, v).add(off); pos[o + 6] = v.x; pos[o + 7] = v.y; pos[o + 8] = v.z;
+      for (let k = 0; k < 9; k += 3) { nrm[o + k] = n.x; nrm[o + k + 1] = n.y; nrm[o + k + 2] = n.z; }
+    });
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.normal.needsUpdate = true;
+    const R = { M, P, faceN: this.faceN, faceC: this.faceC, faceOff: this.faceOff };
+    this.active.update(R); this.past.update(R); if (this.all.mesh.visible) this.all.update(R);
+  }
+  dispose() {
+    this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  }
+}
+
+// Curved 3D arrow along the path a point takes around a hinge axis.
+const arrowMat = new THREE.MeshStandardMaterial({ color: COLORS.arrow, roughness: 0.45, transparent: true, opacity: 0 });
+function buildArrow(M, op, s0, viewDir) {
+  const A = new THREE.Vector3(), B = new THREE.Vector3();
+  axisAt(op, s0, A, B);
+  const k = B.clone().sub(A).normalize();
+  const p = vget(s0, op.arrowFrom, new THREE.Vector3());
+  const foot = A.clone().add(k.clone().multiplyScalar(p.clone().sub(A).dot(k)));
+  const r = p.clone().sub(foot).multiplyScalar(0.78);
+  // Lift the arc off the paper on the side the flap moves toward.
+  const normal = new THREE.Vector3().crossVectors(k, r).normalize();
+  if (op.angle < 0) normal.negate();
+  const lift = normal.multiplyScalar(0.03 * M.scale);
+  const pts = [];
+  const N = 40, s0p = 0.03, s1p = 0.93;
+  for (let i = 0; i <= N; i++) {
+    const s = s0p + (s1p - s0p) * i / N;
+    const q = new THREE.Quaternion().setFromAxisAngle(k, op.angle * s);
+    const pt = r.clone().applyQuaternion(q).add(foot).add(lift);
+    pt.z += op.lift * 0.78 * Math.sin(Math.PI * s);
+    pts.push(pt);
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const g = new THREE.Group();
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.013 * M.scale, 8, false), arrowMat);
+  const tan = curve.getTangent(1).normalize();
+  const headH = 0.12 * M.scale;
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.045 * M.scale, headH, 18), arrowMat);
+  head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+  head.position.copy(pts.at(-1)).add(tan.clone().multiplyScalar(headH / 2));
+  g.add(tube, head);
+  return g;
+}
+
+/* =====================================================================
+   APP — timeline, UI, camera
+   ===================================================================== */
+const ui = {
+  modelSelect: document.getElementById('modelSelect'),
+  stepSelect: document.getElementById('stepSelect'),
+  stepMeta: document.getElementById('stepMeta'),
+  stepTitle: document.getElementById('stepTitle'),
+  instruction: document.getElementById('instruction'),
+  progress: document.getElementById('progressBar'),
+  phase: document.getElementById('phase'),
+  prev: document.getElementById('prevBtn'),
+  next: document.getElementById('nextBtn'),
+  play: document.getElementById('playBtn'),
+  speed: document.getElementById('speed'),
+  speedVal: document.getElementById('speedVal'),
+  showAll: document.getElementById('showAll'),
+  reset: document.getElementById('resetView'),
+  badge: document.getElementById('validatorBadge'),
+};
+
+const app = { M: null, view: null, stepIdx: 0, time: 0, playing: true, speed: 1, showAll: false,
+              arrowsBySeg: [], camTween: null, sigmaScratch: null };
+
+const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+function loadModel(id) {
+  if (app.view) { paperGroup.remove(app.view.group); app.view.dispose(); }
+  const M = compileModel(MODELS[id]);
+  app.M = M;
+  app.view = new PaperView(M);
+  app.sigmaScratch = new Float32Array(M.nF);
+  paperGroup.add(app.view.group);
+  const res = validateModel(M);
+  reportValidation(M, res);
+  const n = res.violations.length;
+  ui.badge.textContent = n ? `Validator: ${n} warning${n > 1 ? 's' : ''} — see console` : `Validator: OK (${res.checks} states)`;
+  ui.badge.className = 'badge ' + (n ? 'bad' : 'ok');
+  ui.stepSelect.innerHTML = '';
+  M.steps.forEach((st, i) => ui.stepSelect.add(new Option(`${i + 1}. ${st.src.title || 'Step ' + (i + 1)}`, i)));
+  setStep(0, true);
+}
+
+function setStep(i, snapCamera = false) {
+  const M = app.M;
+  app.stepIdx = Math.max(0, Math.min(M.steps.length - 1, i));
+  const st = M.steps[app.stepIdx];
+  app.time = 0;
+  ui.stepMeta.textContent = `Step ${app.stepIdx + 1} / ${M.steps.length}`;
+  ui.stepTitle.textContent = st.src.title || '';
+  ui.instruction.textContent = st.src.instruction || '';
+  ui.stepSelect.value = app.stepIdx;
+  ui.prev.disabled = app.stepIdx === 0;
+  ui.next.disabled = app.stepIdx === M.steps.length - 1;
+  app.view.setStep(st, app.showAll);
+  // arrows
+  app.view.arrowGroup.clear();
+  app.arrowsBySeg = st.segs.map((seg, k) => {
+    const g = new THREE.Group();
+    seg.arrowSpecs.forEach(op => g.add(buildArrow(M, op, st.states[k], seg.viewDir)));
+    g.visible = false;
+    app.view.arrowGroup.add(g);
+    return g;
+  });
+  goToCamera(st.camera, snapCamera);
+}
+
+function goToCamera(cam, snap) {
+  const pos = m2w(cam.position), tgt = m2w(cam.target);
+  if (snap) { camera.position.copy(pos); controls.target.copy(tgt); controls.update(); app.camTween = null; return; }
+  app.camTween = { t: 0, p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: tgt };
+}
+
+// Where are we in the current step's loop?
+function sampleTimeline(st, time) {
+  if (st.loop === 'pingpong') {
+    const P = 2 * st.foldDur;
+    const s = 0.5 - 0.5 * Math.cos(2 * Math.PI * ((time % P) / P));
+    let acc = 0;
+    for (let k = 0; k < st.segs.length; k++) {
+      const d = st.segs[k].duration / st.foldDur;
+      if (s <= acc + d || k === st.segs.length - 1) return { phase: 'fold', seg: k, e: Math.min(1, (s - acc) / d), progress: (time % P) / P, arrow: 0 };
+      acc += d;
+    }
+  }
+  const total = HOLD_START + st.foldDur + HOLD_END;
+  const lt = time % total;
+  const progress = lt / total;
+  if (!st.segs.length) return { phase: 'end', progress, arrow: 0 };
+  if (lt < HOLD_START) {
+    const fadeIn = Math.max(0, (lt - (HOLD_START - 0.35)) / 0.35);
+    return { phase: 'start', progress, arrow: fadeIn, seg: 0 };
+  }
+  let t = lt - HOLD_START;
+  if (t < st.foldDur) {
+    for (let k = 0; k < st.segs.length; k++) {
+      const d = st.segs[k].duration;
+      if (t <= d || k === st.segs.length - 1) {
+        const u = Math.min(1, t / d);
+        const arrow = u > 0.85 ? 1 - (u - 0.85) / 0.15 : 1;
+        return { phase: 'fold', seg: k, e: ease(u), progress, arrow };
+      }
+      t -= d;
+    }
+  }
+  return { phase: 'end', progress, arrow: 0 };
+}
+
+function renderState() {
+  const M = app.M, st = M.steps[app.stepIdx];
+  const s = sampleTimeline(st, app.time);
+  let P, sigma;
+  if (s.phase === 'start') { P = st.states[0]; sigma = st.sigmas[0]; }
+  else if (s.phase === 'end') { P = st.states.at(-1); sigma = st.sigmas.at(-1); }
+  else {
+    const k = s.seg;
+    P = evalSegment(M, st.segs[k], st.states[k], s.e, M.scratch);
+    sigma = app.sigmaScratch;
+    const a = st.sigmas[k], b = st.sigmas[k + 1];
+    for (let f = 0; f < M.nF; f++) sigma[f] = a[f] + (b[f] - a[f]) * s.e;
+  }
+  app.view.update(P, sigma);
+  app.arrowsBySeg.forEach((g, k) => { g.visible = s.arrow > 0 && s.seg === k; });
+  arrowMat.opacity = s.arrow;
+  ui.progress.style.width = (s.progress * 100).toFixed(1) + '%';
+  const label = s.phase === 'start' ? 'Start' : s.phase === 'end' ? 'Result' : (st.segs.length > 1 ? `Folding (${s.seg + 1}/${st.segs.length})` : 'Folding');
+  if (ui.phase.textContent !== label) ui.phase.textContent = label;
+}
+
+// ---- UI wiring ----
+for (const id in MODELS) ui.modelSelect.add(new Option(MODELS[id].name, id));
+ui.modelSelect.onchange = () => loadModel(ui.modelSelect.value);
+ui.stepSelect.onchange = () => setStep(+ui.stepSelect.value);
+ui.prev.onclick = () => setStep(app.stepIdx - 1);
+ui.next.onclick = () => setStep(app.stepIdx + 1);
+function togglePlay() { app.playing = !app.playing; ui.play.textContent = app.playing ? 'Pause' : 'Play'; }
+ui.play.onclick = togglePlay;
+ui.speed.oninput = () => { app.speed = +ui.speed.value; ui.speedVal.textContent = app.speed + '×'; };
+ui.showAll.onchange = () => { app.showAll = ui.showAll.checked; app.view.setStep(app.M.steps[app.stepIdx], app.showAll); };
+ui.reset.onclick = () => goToCamera(app.M.steps[app.stepIdx].camera, false);
+controls.addEventListener('start', () => { app.camTween = null; });
+window.addEventListener('keydown', e => {
+  const t = e.target;
+  if (t.tagName === 'SELECT') return;                                   // let dropdowns use arrows
+  if (t.tagName === 'INPUT' && t.type === 'range' && e.key !== ' ') return; // arrows adjust speed
+  if (e.key === 'ArrowLeft') { setStep(app.stepIdx - 1); e.preventDefault(); }
+  else if (e.key === 'ArrowRight') { setStep(app.stepIdx + 1); e.preventDefault(); }
+  else if (e.key === ' ') { togglePlay(); e.preventDefault(); }
+});
+// Don't leave buttons focused, so Space never double-fires (button click + pause).
+document.querySelectorAll('button').forEach(b => b.addEventListener('click', () => b.blur()));
+
+function resize() {
+  const w = viewportEl.clientWidth, h = viewportEl.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(1, h);
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(viewportEl);
+resize();
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (app.playing) app.time += dt * app.speed;
+  if (app.camTween) {
+    const c = app.camTween;
+    c.t = Math.min(1, c.t + dt / 0.7);
+    const e = ease(c.t);
+    camera.position.lerpVectors(c.p0, c.p1, e);
+    controls.target.lerpVectors(c.t0, c.t1, e);
+    if (c.t >= 1) app.camTween = null;
+  }
+  controls.update();
+  renderState();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+try {
+  validatorSelfTest();
+  loadModel(Object.keys(MODELS)[0]);
+  requestAnimationFrame(frame);
+} catch (err) {
+  const el = document.getElementById('err');
+  el.style.display = 'block';
+  el.textContent = 'Error: ' + err.message + '\n\n' + err.stack;
+  console.error(err);
+}
+
+// Debug handle for the console.
+window.origami = { app, MODELS, compileModel, validateModel, evalSegment };
+</script>
+</body>
+</html>
