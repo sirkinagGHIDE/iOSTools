@@ -15,7 +15,7 @@
     --accent: #1f6feb;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; height: 100%; overscroll-behavior: none; }
   body {
     background: var(--bg);
     color: var(--text);
@@ -40,24 +40,37 @@
     border: 1px solid var(--line); background: #fff; border-radius: 10px;
     min-height: 44px; padding: 0 12px;
   }
-  button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button, select, label, input { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  button { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:active { background: #f1ede6; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.primary:active { filter: brightness(.92); }
   .meta { font-size: 13px; color: var(--muted); letter-spacing: .02em; text-transform: uppercase; }
   h2 { margin: 2px 0 0; font-size: 20px; line-height: 1.25; }
   #instruction { margin: 0; line-height: 1.45; }
-  .progress { height: 4px; background: #eee8df; border-radius: 2px; overflow: hidden; }
+  .scrub { position: relative; height: 22px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
+  .progress { flex: 1; height: 6px; background: #eee8df; border-radius: 3px; overflow: hidden; }
   .progress > div { height: 100%; width: 0; background: var(--accent); }
+  .knob { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%;
+          background: #fff; border: 2px solid var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.2); pointer-events: none; }
+  .transport { display: flex; flex-direction: column; gap: 8px; background: var(--panel); }
+  .phase-row { display: flex; justify-content: space-between; }
   .row { display: flex; gap: 8px; }
-  .row > * { flex: 1; }
+  .row > * { flex: 1; min-width: 0; }
+  .row > #modelSelect { flex: 0 1 38%; }
+  #playBtn { flex: 1.3; }
+  .keys { font-size: 12px; color: var(--muted); line-height: 1.7; }
+  .keys kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #faf8f5; color: var(--text); }
+  @media (pointer: coarse) { .keys { display: none; } }
   label.inline { display: flex; align-items: center; gap: 10px; min-height: 44px; }
   input[type=range] { flex: 1; }
   input[type=checkbox] { width: 22px; height: 22px; }
   .legend { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
   .legend svg { vertical-align: middle; margin-right: 8px; }
   .badge {
-    font-size: 12px; padding: 6px 10px; border-radius: 999px;
+    font-size: 11px; padding: 5px 9px; border-radius: 999px; opacity: .8;
     background: rgba(255,255,255,.85); border: 1px solid var(--line);
   }
   .badge.ok { color: #1a7f37; }
@@ -66,8 +79,21 @@
   #err { display: none; position: absolute; inset: 0; padding: 24px; background: #fff; color: #b42318; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 13px; }
   @media (max-width: 760px), (orientation: portrait) and (max-width: 1024px) {
     #app { flex-direction: column; }
-    #viewport { flex: 0 0 56dvh; }
-    #panel { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--line); }
+    #viewport { flex: 0 0 52dvh; }
+    #panel { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--line); padding: 12px 14px 0; gap: 10px; }
+    h2 { font-size: 18px; }
+    #instruction { font-size: 15px; }
+    /* the play controls stay on screen while the text scrolls */
+    .transport { position: sticky; bottom: 0; z-index: 1; margin: 0 -14px; padding: 8px 14px calc(10px + env(safe-area-inset-bottom));
+                 border-top: 1px solid var(--line); box-shadow: 0 -6px 12px -10px rgba(0,0,0,.25); }
+    .legend { padding-bottom: 8px; }
+  }
+  @media (orientation: landscape) and (max-height: 520px) {
+    #panel { width: 320px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); gap: 8px; }
+    .transport button { padding: 0 6px; font-size: 15px; }
+    h2 { font-size: 17px; }
+    #instruction { font-size: 14px; }
+    select, button { min-height: 40px; }
   }
 </style>
 <script type="importmap">
@@ -87,27 +113,36 @@
     <div id="err"></div>
   </div>
   <aside id="panel">
-    <select id="modelSelect" aria-label="Model"></select>
+    <div class="row">
+      <select id="modelSelect" aria-label="Model"></select>
+      <select id="stepSelect" aria-label="Jump to step"></select>
+    </div>
     <div>
       <div class="meta" id="stepMeta">Step – / –</div>
       <h2 id="stepTitle"></h2>
     </div>
     <p id="instruction"></p>
-    <div class="progress"><div id="progressBar"></div></div>
-    <div class="phase" id="phase"></div>
-    <div class="row">
-      <button id="prevBtn" aria-label="Previous step">◀ Prev</button>
-      <button id="playBtn" class="primary" aria-label="Play or pause">Pause</button>
-      <button id="nextBtn" aria-label="Next step">Next ▶</button>
+    <div class="transport">
+      <div class="scrub" id="scrub" role="slider" aria-label="Position in this step" tabindex="-1">
+        <div class="progress"><div id="progressBar"></div></div><div class="knob" id="knob"></div>
+      </div>
+      <div class="phase-row"><span class="phase" id="phase"></span><span class="phase" id="speedTag"></span></div>
+      <div class="row">
+        <button id="prevBtn" aria-label="Previous step">◀ Prev</button>
+        <button id="playBtn" class="primary" aria-label="Play or pause">❚❚ Pause</button>
+        <button id="nextBtn" aria-label="Next step">Next ▶</button>
+      </div>
     </div>
     <label class="inline">Speed <input id="speed" type="range" min="0.25" max="2" step="0.25" value="1"><span id="speedVal">1×</span></label>
     <label class="inline"><input id="showAll" type="checkbox"> Show all creases</label>
-    <select id="stepSelect" aria-label="Jump to step"></select>
     <div class="legend">
-      <div><svg width="60" height="6"><line x1="0" y1="3" x2="60" y2="3" stroke="#1d1a17" stroke-width="2" stroke-dasharray="7 5"/></svg>Valley fold (fold toward you)</div>
-      <div><svg width="60" height="6"><line x1="0" y1="3" x2="60" y2="3" stroke="#1d1a17" stroke-width="2" stroke-dasharray="7 4 1.5 4"/></svg>Mountain fold (fold away)</div>
-      <div><svg width="60" height="6"><line x1="0" y1="3" x2="60" y2="3" stroke="#1d1a17" stroke-opacity=".3" stroke-width="2"/></svg>Existing crease</div>
+      <div><svg width="60" height="8"><line x1="0" y1="4" x2="60" y2="4" stroke="#1d1a17" stroke-width="3.5" stroke-dasharray="8 5"/></svg>Valley fold (fold toward you)</div>
+      <div><svg width="60" height="8"><line x1="0" y1="4" x2="60" y2="4" stroke="#1d1a17" stroke-width="3.5" stroke-dasharray="8 4 2 4"/></svg>Mountain fold (fold away)</div>
+      <div><svg width="60" height="8"><line x1="0" y1="4" x2="60" y2="4" stroke="#1d1a17" stroke-opacity=".45" stroke-width="2"/></svg>Existing crease</div>
+      <div><svg width="60" height="8"><line x1="0" y1="4" x2="60" y2="4" stroke="#2a4d8f" stroke-opacity=".7" stroke-width="2" stroke-dasharray="8 5"/></svg>All creases (when shown)</div>
     </div>
+    <div class="keys"><kbd>←</kbd> <kbd>→</kbd> step · <kbd>Space</kbd> play/pause · <kbd>,</kbd> <kbd>.</kbd> frame by frame ·
+      <kbd>Home</kbd> <kbd>End</kbd> first/last · <kbd>+</kbd> <kbd>−</kbd> speed · <kbd>C</kbd> creases · <kbd>R</kbd> reset view · drag the bar to scrub</div>
   </aside>
 </div>
 
@@ -707,7 +742,7 @@ const m2w = p => new THREE.Vector3(p[0], p[2], -p[1]);
 
 /* Dashed ribbons drawn on the paper surface: half the width lies in each
    adjacent face, so the line bends with the fold and is visible from both sides. */
-const DASH = { V: [0.06, 0.04], M: [0.06, 0.03, 0.01, 0.03], S: null };
+const DASH = { V: [0.075, 0.045], M: [0.075, 0.035, 0.018, 0.035], S: null };
 function dashPieces(len, pattern) {
   if (!pattern) return [[0, 1]];
   const per = pattern.reduce((a, b) => a + b, 0);
@@ -784,11 +819,12 @@ class PaperView {
     this.back.castShadow = false; this.back.receiveShadow = true;
     this.front.frustumCulled = this.back.frustumCulled = false;
     const s = M.scale;
-    this.active = new RibbonLayer(COLORS.crease, 1, 0.0065 * s, 6000);
-    this.past = new RibbonLayer(COLORS.crease, 0.28, 0.004 * s, 3000);
-    this.all = new RibbonLayer(0x2a4d8f, 0.6, 0.004 * s, 6000);
+    // Widths are per side of the crease (the ribbon spans both faces at a fold).
+    this.active = new RibbonLayer(COLORS.crease, 1, 0.0105 * s, 6000);
+    this.past = new RibbonLayer(COLORS.crease, 0.4, 0.0055 * s, 3000);
+    this.all = new RibbonLayer(0x2a4d8f, 0.7, 0.006 * s, 6000);
     // Raw paper edges: a faint line so stacked flaps of the same color stay readable.
-    this.edges = new RibbonLayer(COLORS.crease, 0.35, 0.003 * s, 2000);
+    this.edges = new RibbonLayer(COLORS.crease, 0.4, 0.0035 * s, 2000);
     this.edges.setItems(M.assign.map((a, e) => (a === 'B' ? { edge: e, pieces: [[0, 1]] } : null)).filter(Boolean));
     this.group = new THREE.Group();
     this.group.add(this.front, this.back, this.active.mesh, this.past.mesh, this.all.mesh, this.edges.mesh);
@@ -906,10 +942,13 @@ const ui = {
   speedVal: document.getElementById('speedVal'),
   showAll: document.getElementById('showAll'),
   reset: document.getElementById('resetView'),
+  scrub: document.getElementById('scrub'),
+  knob: document.getElementById('knob'),
+  speedTag: document.getElementById('speedTag'),
   badge: document.getElementById('validatorBadge'),
 };
 
-const app = { M: null, view: null, stepIdx: 0, time: 0, playing: true, speed: 1, showAll: false,
+const app = { M: null, view: null, stepIdx: 0, time: 0, playing: true, speed: 1, showAll: false, dirty: true,
               arrowsByGroup: [], camTween: null, sigmaScratch: null };
 
 const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -929,7 +968,8 @@ function loadModel(id) {
   ui.badge.className = 'badge ' + (n ? 'bad' : 'ok');
   ui.stepSelect.innerHTML = '';
   M.steps.forEach((st, i) => ui.stepSelect.add(new Option(`${i + 1}. ${st.src.title || 'Step ' + (i + 1)}`, i)));
-  setStep(0, true);
+  const m = /step-(\d+)/.exec(location.hash);
+  setStep(m ? +m[1] - 1 : 0, true);
 }
 
 function setStep(i, snapCamera = false) {
@@ -937,12 +977,14 @@ function setStep(i, snapCamera = false) {
   app.stepIdx = Math.max(0, Math.min(M.steps.length - 1, i));
   const st = M.steps[app.stepIdx];
   app.time = 0;
+  app.dirty = true;
   ui.stepMeta.textContent = `Step ${app.stepIdx + 1} / ${M.steps.length}`;
   ui.stepTitle.textContent = st.src.title || '';
   ui.instruction.textContent = st.src.instruction || '';
   ui.stepSelect.value = app.stepIdx;
   ui.prev.disabled = app.stepIdx === 0;
   ui.next.disabled = app.stepIdx === M.steps.length - 1;
+  try { history.replaceState(null, '', `#step-${app.stepIdx + 1}`); } catch (e) { /* file:// in some browsers */ }
   app.view.setStep(st, app.showAll);
   // arrows
   app.view.arrowGroup.clear();
@@ -968,6 +1010,13 @@ function goToCamera(cam, snap) {
   const pos = m2w(cam.position), tgt = m2w(cam.target);
   if (snap) { camera.position.copy(pos); controls.target.copy(tgt); controls.update(); app.camTween = null; return; }
   app.camTween = { t: 0, p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: tgt };
+}
+
+// Length of one loop of a step (s).
+function loopLength(st) {
+  if (st.loop === 'cycle') return st.foldDur;
+  if (st.loop === 'pingpong') return 2 * st.foldDur;
+  return HOLD_START + st.foldDur + HOLD_END;
 }
 
 // Where are we in the current step's loop?
@@ -1052,7 +1101,8 @@ function renderState() {
   app.view.update(P, sigma, lift, st.pivot && !lift && kIdx >= st.pivot.from ? st.pivot : null);
   app.arrowsByGroup.forEach((g, k) => { g.visible = s.arrow > 0 && s.group === k; });
   arrowMat.opacity = s.arrow;
-  ui.progress.style.width = (s.progress * 100).toFixed(1) + '%';
+  const pc = (s.progress * 100).toFixed(1) + '%';
+  ui.progress.style.width = pc; ui.knob.style.left = pc;
   const label = st.loop === 'cycle' ? 'Continuous loop' : s.phase === 'start' ? 'Start' : s.phase === 'end' ? 'Result' : (st.groups.length > 1 ? `Folding (${s.group + 1}/${st.groups.length})` : 'Folding');
   if (ui.phase.textContent !== label) ui.phase.textContent = label;
 }
@@ -1063,20 +1113,73 @@ ui.modelSelect.onchange = () => loadModel(ui.modelSelect.value);
 ui.stepSelect.onchange = () => setStep(+ui.stepSelect.value);
 ui.prev.onclick = () => setStep(app.stepIdx - 1);
 ui.next.onclick = () => setStep(app.stepIdx + 1);
-function togglePlay() { app.playing = !app.playing; ui.play.textContent = app.playing ? 'Pause' : 'Play'; }
+function setPlaying(on) { app.playing = on; ui.play.textContent = on ? '❚❚ Pause' : '▶ Play'; }
+function togglePlay() { setPlaying(!app.playing); }
 ui.play.onclick = togglePlay;
-ui.speed.oninput = () => { app.speed = +ui.speed.value; ui.speedVal.textContent = app.speed + '×'; };
-ui.showAll.onchange = () => { app.showAll = ui.showAll.checked; app.view.setStep(app.M.steps[app.stepIdx], app.showAll); };
+function setSpeed(v) {
+  app.speed = Math.min(2, Math.max(0.25, Math.round(v * 4) / 4));
+  ui.speed.value = app.speed;
+  ui.speedVal.textContent = ui.speedTag.textContent = app.speed + '×';
+  if (app.speed === 1) ui.speedTag.textContent = '';
+}
+ui.speed.oninput = () => setSpeed(+ui.speed.value);
+function setShowAll(on) {
+  app.showAll = ui.showAll.checked = on;
+  app.view.setStep(app.M.steps[app.stepIdx], app.showAll);
+  app.dirty = true;
+}
+ui.showAll.onchange = () => { setShowAll(ui.showAll.checked); ui.showAll.blur(); };
 ui.reset.onclick = () => goToCamera(app.M.steps[app.stepIdx].camera, false);
 controls.addEventListener('start', () => { app.camTween = null; });
+
+// Scrubbing: drag along the progress bar to move through the step.
+function seekTo(frac) {
+  const L = loopLength(app.M.steps[app.stepIdx]);
+  app.time = Math.min(0.9999, Math.max(0, frac)) * L;
+  app.dirty = true;
+}
+function frameStep(dir) {
+  setPlaying(false);
+  const L = loopLength(app.M.steps[app.stepIdx]);
+  app.time = (((app.time + dir / 30) % L) + L) % L;
+  app.dirty = true;
+}
+let scrubbing = null;
+const scrubFrac = e => { const r = ui.scrub.getBoundingClientRect(); return (e.clientX - r.left) / r.width; };
+ui.scrub.addEventListener('pointerdown', e => {
+  scrubbing = { resume: app.playing };
+  setPlaying(false);
+  ui.scrub.setPointerCapture(e.pointerId);
+  seekTo(scrubFrac(e));
+  e.preventDefault();
+});
+ui.scrub.addEventListener('pointermove', e => { if (scrubbing) seekTo(scrubFrac(e)); });
+const endScrub = () => { if (scrubbing) { setPlaying(scrubbing.resume); scrubbing = null; } };
+ui.scrub.addEventListener('pointerup', endScrub);
+ui.scrub.addEventListener('pointercancel', endScrub);
+
 window.addEventListener('keydown', e => {
   const t = e.target;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;                       // leave browser shortcuts alone
   if (t.tagName === 'SELECT') return;                                   // let dropdowns use arrows
   if (t.tagName === 'INPUT' && t.type === 'range' && e.key !== ' ') return; // arrows adjust speed
-  if (e.key === 'ArrowLeft') { setStep(app.stepIdx - 1); e.preventDefault(); }
-  else if (e.key === 'ArrowRight') { setStep(app.stepIdx + 1); e.preventDefault(); }
-  else if (e.key === ' ') { togglePlay(); e.preventDefault(); }
+  const k = e.key, last = app.M.steps.length - 1;
+  if (k === 'ArrowLeft') setStep(app.stepIdx - 1);
+  else if (k === 'ArrowRight') setStep(app.stepIdx + 1);
+  else if (k === ' ') togglePlay();
+  else if (k === 'Home') setStep(0);
+  else if (k === 'End') setStep(last);
+  else if (k === ',' || k === '<') frameStep(-1);
+  else if (k === '.' || k === '>') frameStep(1);
+  else if (k === '+' || k === '=') setSpeed(app.speed + 0.25);
+  else if (k === '-' || k === '_') setSpeed(app.speed - 0.25);
+  else if (k === 'c' || k === 'C') setShowAll(!app.showAll);
+  else if (k === 'r' || k === 'R') goToCamera(app.M.steps[app.stepIdx].camera, false);
+  else return;
+  e.preventDefault();
 });
+// Dropdowns give focus back after a choice, so the arrow keys step again at once.
+[ui.stepSelect, ui.modelSelect].forEach(sel => sel.addEventListener('change', () => sel.blur()));
 // Don't leave buttons focused, so Space never double-fires (button click + pause).
 document.querySelectorAll('button').forEach(b => b.addEventListener('click', () => b.blur()));
 
@@ -1085,10 +1188,30 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / Math.max(1, h);
   camera.updateProjectionMatrix();
+  app.dirty = true;
 }
 new ResizeObserver(resize).observe(viewportEl);
 resize();
 
+// Frame rate: when frames run long, lower the render resolution a step at a time
+// (down to 1 device pixel per CSS pixel). Only drops, never climbs back, so it can't oscillate.
+const perf = { dpr: renderer.getPixelRatio(), sum: 0, n: 0, since: performance.now() };
+function watchFrameRate(dt, now) {
+  if (now - perf.since < 2000 || perf.dpr <= 1 || dt >= 0.1) return;   // warm-up, floor, stalls
+  perf.sum += dt;
+  if (++perf.n < 90) return;
+  const avg = perf.sum / perf.n;
+  perf.sum = perf.n = 0;
+  if (avg > 1 / 48) {
+    perf.dpr = Math.max(1, perf.dpr - 0.25);
+    renderer.setPixelRatio(perf.dpr);
+    resize();
+    perf.since = now;
+  }
+}
+
+// Draw only when something changed: playing, scrubbing, the camera moving, a new step.
+const lastDrawn = { time: NaN, pos: new THREE.Vector3(), tgt: new THREE.Vector3() };
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -1103,8 +1226,15 @@ function frame(now) {
     if (c.t >= 1) app.camTween = null;
   }
   controls.update();
-  renderState();
-  renderer.render(scene, camera);
+  const changed = app.dirty || app.time !== lastDrawn.time ||
+    !camera.position.equals(lastDrawn.pos) || !controls.target.equals(lastDrawn.tgt);
+  if (changed) {
+    renderState();
+    renderer.render(scene, camera);
+    app.dirty = false;
+    lastDrawn.time = app.time; lastDrawn.pos.copy(camera.position); lastDrawn.tgt.copy(controls.target);
+    if (app.playing) watchFrameRate(dt, now);
+  }
   requestAnimationFrame(frame);
 }
 
@@ -1120,7 +1250,7 @@ try {
 }
 
 // Debug handle for the console.
-window.origami = { app, MODELS, compileModel, validateModel, evalSegment, camera, controls };
+window.origami = { app, MODELS, compileModel, validateModel, evalSegment, camera, controls, renderer, perf };
 </script>
 </body>
 </html>
