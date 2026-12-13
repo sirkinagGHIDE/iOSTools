@@ -216,7 +216,8 @@ function overlap(T, f, g) {
 let S = flat, sigma = new Array(nF).fill(0);
 let levels = new Array(nF).fill(0);
 const steps = [], allStates = [flat];
-function step(def) { const st = { ...def, keyframes: [] }; steps.push(st); return st; }
+const STEP_START = [];
+function step(def) { const st = { ...def, keyframes: [] }; steps.push(st); STEP_START.push(allStates.length - 1); return st; }
 function hingeKF(st, ops, opts = {}) {
   let T = S;
   const out = [];
@@ -544,18 +545,18 @@ function squash(st, dur) {
 const cam = (p, tg) => ({ position: p, target: tg });
 {
   const st = step({
-    title: 'Squash fold a flap',
+    title: 'Squash fold a flap', fullLift: true,
     instruction: 'Lift the top right flap so it stands straight up. Open its layers and press it down flat, so its folded edge lies on the centre line.',
-    camera: cam([0.6, -1.55, 1.85], [0, 0, 0.12]),
+    camera: cam([0.6, -1.55, 1.85], [0, -0.15, 0.1]),
   });
   squash(st, 2.8);
 }
 /* ---------------- STEP 4 — squash the other three flaps ---------------- */
 {
   const st = step({
-    title: 'Squash the other three flaps',
+    title: 'Squash the other three flaps', fullLift: true,
     instruction: 'Turn the model over and squash the top right flap the same way. Turn the right flap over to the left like a page and squash the flap under it. Turn over and do the same on that side.',
-    camera: cam([0.6, -1.55, 1.85], [0, 0, 0.12]),
+    camera: cam([0.6, -1.55, 1.85], [0, -0.15, 0.1]),
   });
   const PREF = [{ turn: true }, { pages: 1 }, { turn: true, pages: 1 }, { pages: -1 }, { turn: true, pages: -1 }];
   for (let n = 0; n < 3; n++) {
@@ -642,9 +643,9 @@ const SIDE_FACES = allFaces().filter(f => PART[f] === 'baseSide' || PART[f] === 
 /* ---------------- STEP 5 — kite fold, unfold ---------------- */
 {
   const st = step({
-    title: 'Fold the lower edges to the centre',
+    title: 'Fold the lower edges to the centre', fullLift: true,
     instruction: 'On the front flap, fold both lower edges in to the centre line. Crease firmly, then unfold.',
-    camera: cam([0.35, -1.45, 1.75], [0, 0, 0.05]),
+    camera: cam([0.35, -1.45, 1.75], [0, -0.12, 0.05]),
   });
   st.steepSigma = 1; st.steepFaces = SIDE_FACES;
   const lv0 = levels.slice();
@@ -654,18 +655,18 @@ const SIDE_FACES = allFaces().filter(f => PART[f] === 'baseSide' || PART[f] === 
 /* ---------------- STEP 6 — petal fold ---------------- */
 {
   const st = step({
-    title: 'Petal fold',
+    title: 'Petal fold', fullLift: true,
     instruction: 'Lift the bottom edge of the top layer up along the line between the ends of the creases you just made. The sides fold in along those creases; flatten.',
-    camera: cam([0.45, -1.5, 1.8], [0, 0.05, 0.12]),
+    camera: cam([0.45, -1.5, 1.8], [0, -0.12, 0.1]),
   });
   petalFold(st, 2.6);
 }
 /* ---------------- STEP 7 — repeat on the other three flaps: frog base ---------------- */
 {
   const st = step({
-    title: 'Repeat on the other three flaps',
+    title: 'Repeat on the other three flaps', fullLift: true,
     instruction: 'Turn over and repeat steps 5–6. Then turn the two top right layers over to the left like pages and repeat on the flap underneath; turn over and do the same. This is the frog base.',
-    camera: cam([0.45, -1.5, 1.8], [0, 0.05, 0.1]),
+    camera: cam([0.45, -1.5, 1.8], [0, -0.12, 0.1]),
   });
   const once = () => {
     const lv0 = levels.slice();
@@ -705,6 +706,7 @@ allStates.forEach((T, si) => edges.forEach(([a, b], e) => {
 console.log(`states: ${allStates.length}, worst edge error in keyframes: ${(worst * 100).toExponential(2)}%`);
 console.log('final extents:', ['x', 'y', 'z'].map((n, k) => `${n} ${Math.min(...S.map(p => p[k])).toFixed(3)}..${Math.max(...S.map(p => p[k])).toFixed(3)}`).join('  '));
 
+if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, JSON.stringify({ faces, labels, states: allStates, stepStart: STEP_START }));
 /* ---------------- crease assignment from the folding sequence ---------------- */
 const assign = edges.map((e, i) => (edgeFaces[i].length === 1 ? 'B' : 'F'));
 {
