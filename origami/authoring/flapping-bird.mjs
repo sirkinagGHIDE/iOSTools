@@ -118,6 +118,7 @@ const roundS = S => S.map(p => p.map(round));
 
 /* ---------------- step builder ---------------- */
 let S = flat, sigma = new Array(nF).fill(0);
+let levels = new Array(nF).fill(0);   // stack height order of each face in flat states (+z = higher)
 const steps = [], allStates = [flat];
 function step(def) { const st = { ...def, keyframes: [] }; steps.push(st); return st; }
 function hingeKF(st, ops, opts = {}) {
@@ -158,6 +159,8 @@ function turnOverKF(st, opts = {}) {
   const lv = sigma.map((s, f) => s * (faceNormal(S, f)[2] >= 0 ? 1 : -1));
   const lo = Math.min(...lv), hi = Math.max(...lv);
   sigma = lv.map((l, f) => (lo + hi - l) * (faceNormal(T, f)[2] >= 0 ? 1 : -1));
+  const llo = Math.min(...levels), lhi = Math.max(...levels);
+  levels = levels.map(l => llo + lhi - l);
   S = T; allStates.push(S);
 }
 // Fold a half of the flat sheet along a line through two vertices, then unfold.
@@ -263,14 +266,15 @@ function foldUnfold(st, a, b, pred, dur) {
   const octLevel = {}; // key E,C -> level
   octLevel[eNorth + ',' + cNE] = 3; octLevel[eNorth + ',' + cNW] = 2; octLevel[eWest + ',' + cNW] = 1; octLevel[eWest + ',' + cSW] = 0;
   octLevel[eEast + ',' + cNE] = 3; octLevel[eEast + ',' + cSE] = 2; octLevel[eSouth + ',' + cSE] = 1; octLevel[eSouth + ',' + cSW] = 0;
-  const levels = faces.map((f, fi) => {
+  const levels3 = faces.map((f, fi) => {
     const [d, c] = OCTANTS[faceOctant[fi]];
     return octLevel[V['E_' + d] + ',' + V['C_' + c]];
   });
   hingeKF(st, [
     { list: finN, pa: zA, pb: zB, angle: 90 },
     { list: finS, pa: zA, pb: zB, angle: 90 },
-  ], { kf: { duration: 1.2 }, sigma: T => sigmaFromLevels(T, levels, [0, 1, 0]) });
+  ], { kf: { duration: 1.2 }, sigma: T => sigmaFromLevels(T, levels3, [0, 1, 0]) });
+  levels = levels3;
 
   // (c) Lay it down, open end (the corners) toward the viewer.
   // Rotate about the x axis through O, then slide so the base ends centred on the table.
@@ -282,7 +286,221 @@ function foldUnfold(st, a, b, pred, dur) {
   st.result = 'Preliminary base: open end toward you, colored side out.';
 }
 
+
+/* ---------------- shared helpers for steps 4-8 ---------------- */
+const CORNER_IDS = Object.keys(CORNER).map(c => V['C_' + c]);
+const octOf = fi => OCTANTS[faceOctant[fi]];
+// Corner of the quarter currently on top of the stack.
+function topCorner() {
+  const hi = Math.max(...levels);
+  return V['C_' + octOf(levels.indexOf(hi))[1]];
+}
+// The two edge midpoints E adjacent to a corner, with their K, and the other corner each E touches.
+function sides(C) {
+  const cName = labels[C].slice(2);
+  return OCTANTS.filter(([d, c]) => c === cName).map(([d]) => {
+    const other = OCTANTS.find(([d2, c2]) => d2 === d && c2 !== cName)[1];
+    return { E: V['E_' + d], K: V['K_' + d], Cin: V['C_' + other] };
+  }).sort((a, b) => S[a.E][0] - S[b.E][0]);           // left first
+}
+const Xof = C => V['X_' + labels[C].slice(2)];
+// 2-D overlap (positive area) of two flat faces, separating-axis test.
+function overlap(T, f, g) {
+  const P = faces[f].map(v => T[v]), Q = faces[g].map(v => T[v]);
+  for (const poly of [P, Q]) for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], n = [a[1] - b[1], b[0] - a[0]];
+    const pr = pts => pts.map(p => p[0] * n[0] + p[1] * n[1]);
+    const p = pr(P), q = pr(Q);
+    if (Math.max(...p) <= Math.min(...q) + 1e-6 || Math.max(...q) <= Math.min(...p) + 1e-6) return false;
+  }
+  return true;
+}
+// New stack levels after flat-folding `moved` faces onto the stack (order reverses).
+function stackFold(T, moved, base = null) {
+  const ms = new Set(moved), out = levels.slice();
+  if (base === null) {
+    base = -Infinity;
+    faces.forEach((_, f) => { if (!ms.has(f) && moved.some(m => overlap(T, f, m))) base = Math.max(base, levels[f]); });
+    if (base === -Infinity) base = Math.min(...moved.map(m => levels[m])) - 1;
+  }
+  const maxM = Math.max(...moved.map(m => levels[m]));
+  moved.forEach(m => { out[m] = base + 1 + (maxM - levels[m]); });
+  return out;
+}
+const facesOf = list => { const s = new Set(list); return faces.map((f, fi) => (f.some(v => s.has(v)) ? fi : -1)).filter(i => i >= 0); };
+function flatKF(st, ops, newLevels, kf = {}) {
+  hingeKF(st, ops, { kf, sigma: T => sigmaFromLevels(T, newLevels) });
+  levels = newLevels;
+}
+// Kite fold: both lower edges of the top quarter to its centre line (each flap = the
+// top quarter's triangle + the inner flap's triangle behind it, one shared hinge).
+function kiteFold(st, C, dur) {
+  const sd = sides(C);
+  const ops = sd.map(({ E, K }) => {
+    const list = flood(S, E, S[C], S[K]);
+    return { list, a: C, b: K, angle: valleyAngle(S, list, S[C], S[K], 180) };
+  });
+  let T = S; ops.forEach(o => { T = applyHinge(T, o.list, T[o.a], T[o.b], o.angle * DEG); });
+  let lv = levels;
+  ops.forEach(o => { const save = levels; levels = lv; lv = stackFold(T, facesOf(o.list)); levels = save; });
+  flatKF(st, ops, lv, { duration: dur });
+  return ops;
+}
+// Fold the top triangle down through all layers along K_left - K_right.
+function triangleFold(st, C, dur) {
+  const [l, r] = sides(C);
+  const list = flood(S, V.O, S[l.K], S[r.K]);
+  const op = { list, a: l.K, b: r.K, angle: valleyAngle(S, list, S[l.K], S[r.K], 180) };
+  const T = applyHinge(S, list, S[l.K], S[r.K], op.angle * DEG);
+  flatKF(st, [op], stackFold(T, facesOf(list)), { duration: dur });
+  return op;
+}
+function undo(st, ops, prevLevels, dur) {
+  flatKF(st, ops.slice().reverse().map(o => ({ ...o, angle: -o.angle })), prevLevels, { duration: dur });
+}
+// Sphere intersection |P-P1|=r1, |P-P2|=r2, |P-P3|=r3, root nearest `prev`.
+function trilaterate(P1, r1, P2, r2, P3, r3, prev) {
+  const d = len(sub(P2, P1)), ex = norm(sub(P2, P1));
+  const i = dot(ex, sub(P3, P1));
+  const eyRaw = sub(sub(P3, P1), mul(ex, i)), j = len(eyRaw), ey = mul(eyRaw, 1 / j), ez = cross(ex, ey);
+  const x = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+  const y = (r1 * r1 - r3 * r3 + i * i + j * j) / (2 * j) - (i / j) * x;
+  const z = Math.sqrt(Math.max(0, r1 * r1 - x * x - y * y));
+  const base = add(P1, add(mul(ex, x), mul(ey, y)));
+  const a = add(base, mul(ez, z)), b = sub(base, mul(ez, z));
+  return len(sub(a, prev)) <= len(sub(b, prev)) ? a : b;
+}
+// Petal fold of the top quarter. The central part (C) swings up about K_left-K_right;
+// each side point E is then fixed by |E-K|, |E-C|, |E-Cin| (one degree-4 vertex per side).
+function petalFold(st, C, dur) {
+  const sd = sides(C), [l, r] = sd, X = Xof(C);
+  const A = S[l.K], B = S[r.K], k = norm(sub(B, A));
+  const ang = valleyAngle(S, [C], A, B, 180) * DEG;
+  const rest = (u, v) => len(sub(flat[u], flat[v]));
+  const S0 = S;
+  let cur = sd.map(s => S0[s.E]);
+  const states = [];
+  const keep = [20, 45, 75, 105, 135, 160, 180];
+  for (let th = 1; th <= 180; th++) {
+    const Cp = rotate(S0[C], A, k, ang * th / 180);
+    cur = sd.map((s, i) => trilaterate(S0[s.K], rest(s.E, s.K), S0[s.Cin], rest(s.E, s.Cin), Cp, rest(s.E, C), cur[i]));
+    if (keep.includes(th)) {
+      const T = clone(S0); T[C] = Cp; sd.forEach((s, i) => { T[s.E] = cur[i]; });
+      if (th === 180) T.forEach(p => { if (Math.abs(p[2]) < 1e-6) p[2] = 0; });
+      states.push(T);
+    }
+  }
+  const end = states.at(-1);
+  // Layers: the central part lands on the top triangle, the side triangles (colored side
+  // up) on top of it; the inner side triangles land on the inner flaps like a kite fold.
+  const central = faces.map((f, fi) => fi).filter(fi => faces[fi].includes(C) && faces[fi].includes(X));
+  const frontSides = faces.map((f, fi) => fi).filter(fi => faces[fi].includes(C) && sd.some(s => faces[fi].includes(s.E)));
+  const innerSides = faces.map((f, fi) => fi).filter(fi => !faces[fi].includes(C) && sd.some(s => faces[fi].includes(s.E)));
+  let base = -Infinity;
+  const movedSet = new Set([...central, ...frontSides]);
+  faces.forEach((_, f) => { if (!movedSet.has(f) && !innerSides.includes(f) && central.some(m => overlap(end, f, m))) base = Math.max(base, levels[f]); });
+  const lv = levels.slice();
+  central.forEach(f => { lv[f] = base + 1; });
+  frontSides.forEach(f => { lv[f] = base + 2; });
+  let ibase = -Infinity;
+  faces.forEach((_, f) => { if (!movedSet.has(f) && !innerSides.includes(f) && innerSides.some(m => overlap(end, f, m))) ibase = Math.max(ibase, levels[f]); });
+  innerSides.forEach(f => { lv[f] = ibase + 1; });
+  const arrows = [
+    { from: C, axis: [l.K, r.K], angle: round(ang / DEG) },
+    ...sd.map(s => ({ from: s.E, axis: [s.K, s.Cin], angle: valleyAngle(S0, [s.E], S0[s.K], S0[s.Cin], 180) })),
+  ];
+  const creases = [
+    { edge: [l.K, X], type: 'V' }, { edge: [X, r.K], type: 'V' },
+    { edge: [l.K, C], type: 'M' }, { edge: [r.K, C], type: 'M' },
+  ];
+  states.forEach((T, i) => {
+    const last = i === states.length - 1;
+    positionsKF(st, T, {
+      kf: { duration: dur / states.length, ...(i ? { chain: true } : { arrows, creases }) },
+      sigma: last ? () => sigmaFromLevels(T, lv) : null,
+    });
+  });
+  levels = lv;
+  return { creases };
+}
+const cam = (p, t) => ({ position: p, target: t });
+
+/* ---------------- STEP 4 — kite fold the top layer ---------------- */
+let FRONT;
+{
+  const st = step({
+    title: 'Kite fold the top layer',
+    instruction: 'Fold the lower edges of the top layer in to lie along the centre crease.',
+    camera: cam([0.55, -2.3, 2.5], [0, 0, 0]),
+  });
+  FRONT = topCorner();
+  st._levelsBefore = levels.slice();
+  st._ops = kiteFold(st, FRONT, 1.6);
+}
+/* ---------------- STEP 5 — fold the top triangle down ---------------- */
+{
+  const st = step({
+    title: 'Fold the top triangle down',
+    instruction: 'Fold the top triangle down over the kite flaps, along the line where they end. Crease firmly through all layers.',
+    camera: cam([0.55, -2.3, 2.5], [0, 0, 0]),
+  });
+  st._levelsBefore = levels.slice();
+  st._op = triangleFold(st, FRONT, 1.5);
+}
+/* ---------------- STEP 6 — unfold steps 4 and 5 ---------------- */
+{
+  const s4 = steps[3], s5 = steps[4];
+  const st = step({
+    title: 'Unfold the triangle and the kite flaps',
+    instruction: 'Unfold the top triangle, then unfold both kite flaps. The creases stay.',
+    camera: cam([0.55, -2.3, 2.5], [0, 0, 0]),
+  });
+  undo(st, [s5._op], s5._levelsBefore, 1.1);
+  undo(st, s4._ops, s4._levelsBefore, 1.2);
+}
+/* ---------------- STEP 7 — petal fold ---------------- */
+{
+  const st = step({
+    title: 'Petal fold',
+    instruction: 'Lift the bottom corner of the top layer up along the horizontal crease. The sides fold in along the kite creases; flatten.',
+    camera: cam([0.7, -2.4, 2.7], [0, 0.25, 0.25]),
+  });
+  const { creases } = petalFold(st, FRONT, 2.6);
+  st.creases = creases;
+}
+/* ---------------- STEP 8 — turn over, repeat on the back: bird base ---------------- */
+{
+  const st = step({
+    title: 'Turn over and repeat: bird base',
+    instruction: 'Turn the model over. Repeat steps 4–7 on this side: kite fold, fold the triangle down, unfold both, then petal fold. This is the bird base.',
+    camera: cam([0.7, -2.6, 3.0], [0, 0.3, 0.2]),
+  });
+  turnOverKF(st, { kf: { duration: 1.2 } });
+  const BACK = topCorner();
+  const lv0 = levels.slice();
+  const kops = kiteFold(st, BACK, 1.2);
+  const lv1 = levels.slice();
+  const top = triangleFold(st, BACK, 1.0);
+  undo(st, [top], lv1, 0.8);
+  undo(st, kops, lv0, 0.9);
+  petalFold(st, BACK, 2.4);
+}
+
 /* ---------------- checks ---------------- */
+// Outside colors: every face visible from above (nothing higher overlaps it) must show
+// the colored side up; every face visible from below, colored side down.
+function exposedColors(T, lv, label) {
+  const up = [], down = [];
+  faces.forEach((_, f) => {
+    const others = faces.map((_, g) => g).filter(g => g !== f && overlap(T, f, g));
+    if (others.every(g => lv[g] < lv[f])) up.push(f);
+    if (others.every(g => lv[g] > lv[f])) down.push(f);
+  });
+  const bad = [...up.filter(f => faceNormal(T, f)[2] <= 0), ...down.filter(f => faceNormal(T, f)[2] >= 0)];
+  console.log(`${label}: ${up.length} faces visible from above, ${down.length} from below -> ${bad.length ? 'WRONG COLOR on faces ' + bad : 'all colored side out'}`);
+  if (bad.length) process.exitCode = 1;
+}
+exposedColors(S, levels, 'bird base');
 const rest = edges.map(([a, b]) => len(sub(flat[a], flat[b])));
 let worst = 0;
 allStates.forEach((T, si) => edges.forEach(([a, b], e) => {
@@ -292,8 +510,7 @@ allStates.forEach((T, si) => edges.forEach(([a, b], e) => {
 }));
 const end = S;
 console.log(`states: ${allStates.length}, worst edge error in keyframes: ${(worst * 100).toExponential(2)}%`);
-console.log('prelim base extents:', ['x', 'y', 'z'].map((n, k) => `${n} ${Math.min(...end.map(p => p[k])).toFixed(3)}..${Math.max(...end.map(p => p[k])).toFixed(3)}`).join('  '));
-console.log('front-facing (n.z>0) octants on top:', faces.map((f, fi) => [fi, faceNormal(end, fi)[2] > 0 ? 'R' : 'W', sigma[fi]]).filter(x => x[2] * (x[1] === 'R' ? 1 : -1) === 3).map(x => labels[faces[x[0]][0]] + ':' + x[1]).join(' '));
+console.log('final extents:', ['x', 'y', 'z'].map((n, k) => `${n} ${Math.min(...end.map(p => p[k])).toFixed(3)}..${Math.max(...end.map(p => p[k])).toFixed(3)}`).join('  '));
 
 /* ---------------- crease assignment from the folding sequence ----------------
    First time each edge is folded, record valley/mountain relative to the FRONT side. */
@@ -330,7 +547,7 @@ const model = {
     edges_vertices: edges,
     edges_assignment: assign,
   },
-  steps: steps.map(({ result, ...s }) => s),
+  steps: steps.map(({ result, _levelsBefore, _ops, _op, ...s }) => s),
 };
 const json = JSON.stringify(model);
 const block = `MODELS.flappingBird = ${json};`;
