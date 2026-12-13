@@ -787,8 +787,12 @@ function reverseFoldLeg(st, Cl, dTop, dBot, side, yIn, cutName, dur) {
   const ClEnd = reflectIn(S0[Cl], S0[Pin], a3), dEnd = norm(sub(ClEnd, S0[Pin]));
   const states = [];
   let dPrev = null;
-  // denser near the open state, where the tip direction has a square-root singularity
-  for (const phi of [177, 172, 165, 156, 145, 132, 118, 103, 88, 73, 58, 44, 31, 19, 8]) {
+  // Denser near the open state, where the tip direction has a square-root singularity.
+  // Between keyframes each face turns on its own and shared corners are averaged, so long
+  // segments bend the paper a little; midpoints keep that well under one layer gap.
+  const PHI = [180, 177, 172, 165, 156, 145, 132, 118, 103, 88, 73, 58, 44, 31, 19, 8];
+  const phis = PHI.slice(1).flatMap((p, i) => [(p + PHI[i]) / 2, p]).slice(1);
+  for (const phi of phis) {
     const b3 = Rphi(a3, phi), g = dot(a3, b3), ab = cross(a3, b3);
     const x = c / (1 + g), z = Math.sqrt(Math.max(0, 1 - 2 * c * c / (1 + g))) / len(ab);
     const base = mul(add(a3, b3), x), cand = [add(base, mul(ab, z)), sub(base, mul(ab, z))];
@@ -830,9 +834,14 @@ const LEG_Y = 0.15;                       // where the reverse-fold crease meets
     title: 'Inside reverse fold the neck',
     instruction: 'Open the layers of the left lower point, push the point up inside along the crease, and close the model again. This point becomes the neck.',
     camera: cam([0.35, -2.7, 2.6], [0, 0.25, 0.15]),
-    steepSigma: 0.2, // reverse folds: flaps stand near vertical for long, so keep their layers further apart there
   });
   reverseFoldLeg(st, V.C_BL, 'B', 'L', -1, LEG_Y, 'NECK', [1.3, 2.4]);
+  // Some of the neck's layers stand steep for a long stretch and nearly touch: keep those
+  // further apart along their own normal. Chosen with the overlap checker; doing this for
+  // all the neck's faces pushes others through neighbouring layers at the turn of phase 1.
+  st.steepSigma = 1;
+  // (Face numbers of the final crease pattern; earlier refinement passes have fewer faces.)
+  st.steepFaces = [4, 5, 32, 35, 41, 42].filter(legFacesOf(V.C_BL));
 }
 /* ---------------- STEP 11 — inside reverse fold: tail ---------------- */
 {
@@ -840,7 +849,6 @@ const LEG_Y = 0.15;                       // where the reverse-fold crease meets
     title: 'Inside reverse fold the tail',
     instruction: 'Do the same with the right lower point: open the layers, push the point up inside, close. This point becomes the tail.',
     camera: cam([-0.35, -2.7, 2.6], [0, 0.25, 0.15]),
-    steepSigma: 0.2, // reverse folds: flaps stand near vertical for long, so keep their layers further apart there
   });
   reverseFoldLeg(st, V.C_TR, 'R', 'T', 1, LEG_Y, 'TAIL', [1.3, 2.4]);
 }
@@ -859,7 +867,6 @@ const LIFT = 0.2;
     title: 'Inside reverse fold the head',
     instruction: 'Pick the model up. Spread the layers at the tip of the neck, push the tip down inside along the crease, and flatten. This is the head.',
     camera: cam([-1.0, -1.5, 1.9], [-0.42, 0.5, 0.2]),
-    steepSigma: 0.2, // reverse folds: flaps stand near vertical for long, so keep their layers further apart there
   });
   const Cl = V.C_BL, isLeg = legFacesOf(Cl);
   const isNeck = fi => isLeg(fi) && faces[fi].every(v => v >= NB || v === Cl);
