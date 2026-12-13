@@ -139,6 +139,7 @@ function hingeKF(st, ops, opts = {}) {
     out.push(h);
   }
   const kf = { hinges: out, ...opts.kf };
+  if (opts.levels) { kf.layers = opts.levels.map(round); levels = opts.levels.slice(); sigma = sigmaFromLevels(T, levels); }
   if (opts.sigma) { kf.sigma = opts.sigma(T).map(round); sigma = kf.sigma; }
   st.keyframes.push(kf);
   S = T; allStates.push(S);
@@ -146,6 +147,7 @@ function hingeKF(st, ops, opts = {}) {
 }
 function positionsKF(st, T, opts = {}) {
   const kf = { positions: roundS(T), ...opts.kf };
+  if (opts.levels) { kf.layers = opts.levels.map(round); levels = opts.levels.slice(); sigma = sigmaFromLevels(T, levels); }
   if (opts.sigma) { kf.sigma = opts.sigma(T).map(round); sigma = kf.sigma; }
   st.keyframes.push(kf);
   S = T; allStates.push(S);
@@ -168,8 +170,8 @@ function foldUnfold(st, a, b, pred, dur) {
   const list = sideList(S, pred);
   const ang = valleyAngle(S, list, S[a], S[b], 180);
   const moved = facesMoved(list);
-  hingeKF(st, [{ list, a, b, angle: ang }], { kf: { duration: dur }, sigma: T => sigma.map((s, f) => (moved.includes(f) ? (faceNormal(T, f)[2] >= 0 ? 1 : -1) : s)) });
-  hingeKF(st, [{ list, a, b, angle: -ang }], { kf: { duration: dur }, sigma: () => new Array(nF).fill(0) });
+  hingeKF(st, [{ list, a, b, angle: ang }], { kf: { duration: dur }, levels: faces.map((_, f) => (moved.includes(f) ? 1 : 0)) });
+  hingeKF(st, [{ list, a, b, angle: -ang }], { kf: { duration: dur }, levels: new Array(nF).fill(0) });
 }
 
 /* ---------------- STEP 1 — precrease diagonals (colored side up) ---------------- */
@@ -329,8 +331,7 @@ function stackFold(T, moved, base = null) {
 }
 const facesOf = list => { const s = new Set(list); return faces.map((f, fi) => (f.some(v => s.has(v)) ? fi : -1)).filter(i => i >= 0); };
 function flatKF(st, ops, newLevels, kf = {}) {
-  hingeKF(st, ops, { kf, sigma: T => sigmaFromLevels(T, newLevels) });
-  levels = newLevels;
+  hingeKF(st, ops, { kf, levels: newLevels });
 }
 // Kite fold: both lower edges of the top quarter to its centre line (each flap = the
 // top quarter's triangle + the inner flap's triangle behind it, one shared hinge).
@@ -413,14 +414,15 @@ function petalFold(st, C, dur) {
     { edge: [l.K, X], type: 'V' }, { edge: [X, r.K], type: 'V' },
     { edge: [l.K, C], type: 'M' }, { edge: [r.K, C], type: 'M' },
   ];
+  // Every keyframe carries interpolated stack levels, so offsets track the motion.
+  const lv0 = levels.slice();
   states.forEach((T, i) => {
-    const last = i === states.length - 1;
+    const u = (i + 1) / states.length;
     positionsKF(st, T, {
       kf: { duration: dur / states.length, ...(i ? { chain: true } : { arrows, creases }) },
-      sigma: last ? () => sigmaFromLevels(T, lv) : null,
+      levels: lv0.map((l, f) => l + (lv[f] - l) * u),
     });
   });
-  levels = lv;
   return { creases };
 }
 const cam = (p, t) => ({ position: p, target: t });
