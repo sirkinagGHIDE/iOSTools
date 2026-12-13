@@ -649,15 +649,18 @@ const inSet = (v, set) => faces.some((f, fi) => set.has(fi) && f.includes(v));
 // blend.
 function foldLevels(T, TA, lvA, TB, lvB, u) {
   return allFaces().map(f => {
-    const sA = faceNormal(TA, f)[2] >= 0, sB = faceNormal(TB, f)[2] >= 0;
+    const nA = faceNormal(TA, f)[2], sA = nA >= 0, sB = faceNormal(TB, f)[2] >= 0, sT = faceNormal(T, f)[2] >= 0;
+    // A face standing vertical in TA has no side yet: it is on its final side as soon as it tilts that way.
+    if (Math.abs(nA) < 1e-3) return sT === sB ? lvB[f] : lvA[f];
     if (sA === sB) return lvA[f] + (lvB[f] - lvA[f]) * u;
-    return (faceNormal(T, f)[2] >= 0) === sA ? lvA[f] : lvB[f];
+    return sT === sA ? lvA[f] : lvB[f];
   });
 }
 // Final levels of a fold that ends flat, read off the geometry: for each pair of faces
 // that overlap in the flat result Tflat, compare their heights over the shared area in
 // Tnear (the last state before flat); where that is undecided, keep the order of lv.
-function physLevels(Tnear, Tflat, lv, late = []) {
+// fallback(f, g), if given, decides pairs the geometry leaves open (true: f above g).
+function physLevels(Tnear, Tflat, lv, late = [], fallback = null) {
   const aff = (f, T, U) => {           // 2-D point of face f in T -> 3-D point in U
     const [i, j, k] = faces[f], o = T[i], e1 = sub2(T[j], o), e2 = sub2(T[k], o), det = cross2(e1, e2);
     return p => { const d = sub2(p, o), s1 = cross2(d, e2) / det, s2 = cross2(e1, d) / det;
@@ -675,7 +678,7 @@ function physLevels(Tnear, Tflat, lv, late = []) {
       const q = add(add(mul(P[0], (12 - a - b) / 12), mul(P[t], a / 12)), mul(P[t + 1], b / 12));
       if (inside(g, q)) { dz += pf(q)[2] - pg(q)[2]; n++; }
     }
-    const up = n && Math.abs(dz / n) > 1e-4 ? dz > 0 : lv[f] > lv[g];
+    const up = n && Math.abs(dz / n) > 1e-4 ? dz > 0 : fallback ? fallback(f, g) : lv[f] > lv[g];
     above.set(f + ',' + g, up); above.set(g + ',' + f, !up);
   }
   // Pairs that do not overlap flat but do overlap (seen from above) in the states that
@@ -827,6 +830,7 @@ const LEG_Y = 0.15;                       // where the reverse-fold crease meets
     title: 'Inside reverse fold the neck',
     instruction: 'Open the layers of the left lower point, push the point up inside along the crease, and close the model again. This point becomes the neck.',
     camera: cam([0.35, -2.7, 2.6], [0, 0.25, 0.15]),
+    steepSigma: 0.2, // reverse folds: flaps stand near vertical for long, so keep their layers further apart there
   });
   reverseFoldLeg(st, V.C_BL, 'B', 'L', -1, LEG_Y, 'NECK', [1.3, 2.4]);
 }
@@ -836,6 +840,7 @@ const LEG_Y = 0.15;                       // where the reverse-fold crease meets
     title: 'Inside reverse fold the tail',
     instruction: 'Do the same with the right lower point: open the layers, push the point up inside, close. This point becomes the tail.',
     camera: cam([-0.35, -2.7, 2.6], [0, 0.25, 0.15]),
+    steepSigma: 0.2, // reverse folds: flaps stand near vertical for long, so keep their layers further apart there
   });
   reverseFoldLeg(st, V.C_TR, 'R', 'T', 1, LEG_Y, 'TAIL', [1.3, 2.4]);
 }
@@ -854,6 +859,7 @@ const LIFT = 0.2;
     title: 'Inside reverse fold the head',
     instruction: 'Pick the model up. Spread the layers at the tip of the neck, push the tip down inside along the crease, and flatten. This is the head.',
     camera: cam([-1.0, -1.5, 1.9], [-0.42, 0.5, 0.2]),
+    steepSigma: 0.2, // reverse folds: flaps stand near vertical for long, so keep their layers further apart there
   });
   const Cl = V.C_BL, isLeg = legFacesOf(Cl);
   const isNeck = fi => isLeg(fi) && faces[fi].every(v => v >= NB || v === Cl);
@@ -934,13 +940,18 @@ const LIFT = 0.2;
   // (b) close it again while the head turns over inside, driven evenly in h.
   const hEnd = hOf(1e-4, bOf(1e-4), 90);
   const aForH = ht => bisect(a => hOf(a, bOf(a), 90) - ht, 1e-6, aStar);
+  const TB0 = S;                                        // opened neck, before the head turns
   const statesB = [];
   for (let k = 1; k < NB_; k++) { const a = aForH(hEnd * k / NB_); statesB.push(Tof(a, bOf(a), hOf(a, bOf(a), 90))); }
   console.log(`head: head angle at the flat end = ${hEnd.toFixed(2)} deg`);
   const Tend = clone(S1); Tend[Cl] = reflectIn(S1[Cl], S1[vHs], norm(sub(S1[vHo], S1[vHs]))); statesB.push(Tend);
-  const lvF = physLevels(statesB.at(-2), Tend, lvE);
+  // Layers lying flat on each other near the end move together (each half of the head
+  // turns over as one packet): they keep their order on the paper, i.e. along their own
+  // normal, from before the head turned. That reverses each half's stack in the world.
+  const onPaper = (T0, lv0, f) => lv0[f] * (faceNormal(T0, f)[2] >= 0 ? 1 : -1);
+  const keepOrder = (f, g) => onPaper(S1, lvS, f) * (faceNormal(Tend, f)[2] >= 0 ? 1 : -1) > onPaper(S1, lvS, g) * (faceNormal(Tend, g)[2] >= 0 ? 1 : -1);
+  const lvF = physLevels(statesB.at(-2), Tend, lvE, [], keepOrder);
   const arrows = [{ from: Cl, axis: [vHs, vHo], angle: 0 }];
-  const TB0 = S;                                        // opened neck, before the head turns
   statesB.forEach((T, i) => {
     const u = (i + 1) / statesB.length;
     if (i === 0) {   // arrow starts in the opened state: from the tip around the head crease
