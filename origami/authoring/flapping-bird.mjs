@@ -642,6 +642,18 @@ const xyEq = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-6;
 const inSet = (v, set) => faces.some((f, fi) => set.has(fi) && f.includes(v));
 // Smallest integer levels that keep the order of every pair of overlapping faces (flat
 // state T): fewer distinct levels means thinner stacks and smaller offsets.
+// Levels for keyframe state T of a fold from (TA, lvA) to (TB, lvB), u in 0..1. A face
+// that turns over during the fold keeps its level in lvA until it has turned (its normal
+// changed side), then takes its level in lvB: the layers of a flap that turns over swap
+// heights while the flap stands near vertical, never while it lies tilted. Other faces
+// blend.
+function foldLevels(T, TA, lvA, TB, lvB, u) {
+  return allFaces().map(f => {
+    const sA = faceNormal(TA, f)[2] >= 0, sB = faceNormal(TB, f)[2] >= 0;
+    if (sA === sB) return lvA[f] + (lvB[f] - lvA[f]) * u;
+    return (faceNormal(T, f)[2] >= 0) === sA ? lvA[f] : lvB[f];
+  });
+}
 // Final levels of a fold that ends flat, read off the geometry: for each pair of faces
 // that overlap in the flat result Tflat, compare their heights over the shared area in
 // Tnear (the last state before flat); where that is undecided, keep the order of lv.
@@ -795,13 +807,13 @@ function reverseFoldLeg(st, Cl, dTop, dBot, side, yIn, cutName, dur) {
   states.push(Tend);
   const lvFinal = physLevels(states.at(-2), Tend, lvEnd, states.slice(Math.ceil(states.length / 3) - 1, -1));
   const arrows = [{ from: Cl, axis: [Pin, Qbot], angle: upAngle(S0[Cl], S0[Pin], S0[Qbot], 170) }];
-  // The two halves of the point do not overlap in the open state, so their order there is
-  // arbitrary: reach the final order early, while they still stand steep (stack offsets
-  // fade out there), not while they close onto each other.
+  // Faces that turn over (the fin, both halves of the point) swap levels as they pass
+  // vertical (foldLevels); the others reach the final order early, while the halves of the
+  // point still stand steep, not while they close onto each other.
   states.forEach((T, i) => {
     const u = Math.min(1, 3 * (i + 1) / states.length);
     positionsKF(st, T, { kf: { duration: dur[1] / states.length, ...(i ? { chain: true } : { arrows }) },
-      levels: lvOpen.map((l, f) => l + (lvFinal[f] - l) * u) });
+      levels: foldLevels(T, Topen, lvOpen, Tend, lvFinal, u) });
   });
   st.creases = edges.map((_, e) => e)
     .filter(e => onL.includes(edges[e][0]) && onL.includes(edges[e][1]) && edgeFaces[e].some(f => tip.includes(f)))
@@ -928,13 +940,14 @@ const LIFT = 0.2;
   const Tend = clone(S1); Tend[Cl] = reflectIn(S1[Cl], S1[vHs], norm(sub(S1[vHo], S1[vHs]))); statesB.push(Tend);
   const lvF = physLevels(statesB.at(-2), Tend, lvE);
   const arrows = [{ from: Cl, axis: [vHs, vHo], angle: 0 }];
+  const TB0 = S;                                        // opened neck, before the head turns
   statesB.forEach((T, i) => {
     const u = (i + 1) / statesB.length;
     if (i === 0) {   // arrow starts in the opened state: from the tip around the head crease
       const T0 = S;  arrows[0].angle = upAngle(T0[Cl], T0[vHs], T0[vHo], 160) * (out < 0 ? 1 : 1);
     }
     positionsKF(st, T, { kf: { duration: 1.9 / statesB.length, ...(i ? { chain: true } : { arrows }) },
-      levels: lvS.map((l, f) => l + (lvF[f] - l) * u) });
+      levels: foldLevels(T, TB0, lvS, Tend, lvF, u) });
   });
   st.creases = edges.map((_, e) => e)
     .filter(e => { const [a, b] = edges[e]; return [vHs, vHr2, vHr5].includes(a) + [vHs, vHr2, vHr5].includes(b) === 1 && [vHo, vHo4].some(x => edges[e].includes(x)) && edgeFaces[e].some(f => head.includes(f)); })
@@ -961,7 +974,7 @@ let WINGS, WING_PIVOT;
     if (!wf.length) throw new Error('wing: no faces at ' + labels[C]);
     const toward = meanLv(wf) > meanLv(allFaces()) ? -1 : 1;
     const ang = (rotate(S[C], S[l.K], k, 10 * DEG)[1] - S[C][1]) * toward > 0 ? 90 : -90;
-    return { list, a: l.K, b: r.K, angle: ang, toward, wf };
+    return { list, a: l.K, b: r.K, angle: ang, toward, wf, C };
   };
   WINGS = [wing(FRONT), wing(BACK)];
   // Each wing turns as a rigid layered flap about a pivot on the outer surface of the
@@ -986,11 +999,32 @@ let WINGS, WING_PIVOT;
     loop: 'cycle',
     offsetPivot: { step: 13, state: 1, levels: WING_PIVOT },
   });
-  // The wings beat AMP degrees above and below straight out.
+  // The wings beat AMP degrees above and below straight out (beat > 0: up).
   const N = 24, AMP = 34, PERIOD = 1.1, beat = k => AMP * Math.sin(2 * Math.PI * k / N);
+  const wUp = w => -Math.sign(w.angle);              // rotation sense that raises wing w
+  {
+    const w = WINGS[0], tip = w.C, k = norm(sub(S[w.b], S[w.a]));
+    if (rotate(S[tip], S[w.a], k, wUp(w) * 10 * DEG)[2] <= S[tip][2]) throw new Error('flap: wing up sense');
+  }
+  // The tail: pulling it back is what drives the wings down. Its tip turns a few degrees
+  // in the body plane about the middle of its base crease. A flat-folded point cannot
+  // do that rigidly; the paper flexes there (as the real model does), kept far inside the
+  // validator's 2% edge tolerance.
+  const TAIL_AMP = 4, tailTip = V.C_TR;
+  const crease = [...new Set(faces.filter(f => f.includes(tailTip)).flat())].filter(v => v !== tailTip);
+  const tailMoving = [tailTip, ...crease.filter(v => !labels[v].startsWith('TAIL'))].filter((v, i, a) => a.indexOf(v) === i);
+  const cps = crease.filter(v => labels[v].startsWith('TAIL')).map(v => S[v]);
+  let far = [cps[0], cps[0]], dmax = -1;
+  for (const p of cps) for (const q of cps) if (len(sub(p, q)) > dmax) { dmax = len(sub(p, q)); far = [p, q]; }
+  const piv = mul(add(far[0], far[1]), 0.5);
+  const neckTipX = S[V.C_BL][0];
+  // axis sense so that a positive turn moves the tail tip away from the neck (back)
+  const tailAxis = Math.abs(rotate(S[tailTip], piv, [0, 1, 0], 5 * DEG)[0] - neckTipX) > Math.abs(S[tailTip][0] - neckTipX) ? [0, 1, 0] : [0, -1, 0];
+  const pull = k => -TAIL_AMP * Math.sin(2 * Math.PI * k / N);   // back while the wings go down
   for (let k = 0; k < N; k++) {
-    const dA = beat(k + 1) - beat(k);
-    hingeKF(st, WINGS.map(w => ({ ...w, angle: -Math.sign(w.angle) * dA, arrow: false })),
+    const dA = beat(k + 1) - beat(k), dT = pull(k + 1) - pull(k);
+    hingeKF(st, [...WINGS.map(w => ({ ...w, angle: wUp(w) * dA, arrow: false })),
+      { list: tailMoving, pa: piv, pb: add(piv, tailAxis), angle: dT, arrow: false }],
       { kf: { duration: PERIOD / N, ...(k ? { chain: true } : {}) } });
   }
   st.creases = [];
