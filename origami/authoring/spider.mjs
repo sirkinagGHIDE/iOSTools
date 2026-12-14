@@ -1068,6 +1068,10 @@ const { coords, labels, faces, edges, assign, steps, nV, nF } = RUN;
 /* ---------------- emit ---------------- */
 const model = {
   name: 'Spider',
+  // Half the default gap: the frog base stacks up to 32 layers at a point, and with the
+  // default the stack drew about six times as thick as the paper.
+  layerGap: 0.002,
+  steepSigma: 0.1,   // the same separation as the default (0.05 x 0.004) for flaps on edge
   creasePattern: {
     file_spec: 1.1,
     file_creator: 'origami/authoring/spider.mjs',
