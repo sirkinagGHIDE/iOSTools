@@ -256,12 +256,36 @@ function overlap(T, f, g) {
   return true;
 }
 
+// Real paper: a layer sits directly on the highest layer under it. Renumber the levels of
+// a flat state to that (same order between every pair of overlapping faces, each face one
+// above the highest face it overlaps from above), so a stack is as thick as its layer
+// count wherever you look, and the two halves of the model do not get unrelated heights.
+function compactLevels(T, lv) {
+  if (!allFaces().every(f => Math.abs(Math.abs(faceNormal(T, f)[2]) - 1) < 1e-9)) return lv;
+  const under = allFaces().map(() => []);
+  for (let f = 0; f < nF; f++) for (let g = f + 1; g < nF; g++) {
+    if (Math.abs(lv[f] - lv[g]) < 1e-9 || !overlap(T, f, g)) continue;
+    if (lv[f] > lv[g]) under[f].push(g); else under[g].push(f);
+  }
+  const out = new Array(nF).fill(0);
+  for (const f of allFaces().sort((a, b) => lv[a] - lv[b])) out[f] = under[f].reduce((m, g) => Math.max(m, out[g] + 1), 0);
+  return out;
+}
+// Levels a moving set of faces flies at, clear above the whole stack: their own order
+// before the turn (from lvA) and after it (from lvB), lifted over the highest level.
+function flightLevels(moving, lvA, lvB) {
+  const top = Math.max(...lvA, ...lvB) + 1;
+  const mA = Math.min(...moving.map(f => lvA[f])), mB = Math.min(...moving.map(f => lvB[f]));
+  const before = lvB.map(round), after = lvB.map(round);
+  for (const f of moving) { before[f] = round(top + lvA[f] - mA); after[f] = round(top + lvB[f] - mB); }
+  return { before, after };
+}
 /* ---------------- step builder ---------------- */
 let S = flat, sigma = new Array(nF).fill(0);
 let levels = new Array(nF).fill(0);
 const steps = [], allStates = [flat];
 const STEP_START = [];
-function sideCount() { try { return `layers at the spine: ${spineStack(-1).length} left / ${spineStack(1).length} right`; } catch (e) { return "-"; } }
+function sideCount() { try { const top = sd => Math.max(...allFaces().filter(f => Math.sign(faceCentroid(S, f)[0] - S[V.O][0]) === sd).map(f => levels[f])); return `layers at the spine: ${spineStack(-1).length} left / ${spineStack(1).length} right; top level ${top(-1)} left / ${top(1)} right`; } catch (e) { return "-"; } }
 function step(def) { if (process.env.SIDES && steps.length) console.log(`end of step ${steps.length}: ${sideCount()}`); const st = { ...def, keyframes: [] }; steps.push(st); STEP_START.push(allStates.length - 1); return st; }
 function hingeKF(st, ops, opts = {}) {
   let T = S;
@@ -281,6 +305,13 @@ function hingeKF(st, ops, opts = {}) {
   }
   T = flatten(T);
   const kf = { hinges: out, ...opts.kf };
+  if (opts.levels) opts = { ...opts, levels: compactLevels(T, opts.levels) };
+  if (opts.levels) {
+    const mv = new Set(ops.filter(o => !o.translate).flatMap(o => o.list));
+    const moving = allFaces().filter(f => faces[f].some(v => mv.has(v)));
+    const flatEnd = allFaces().every(f => Math.abs(Math.abs(faceNormal(T, f)[2]) - 1) < 1e-9);
+    if (moving.length && flatEnd) kf.flight = flightLevels(moving, levels, opts.levels);
+  }
   if (opts.levels) { kf.layers = opts.levels.map(round); levels = opts.levels.slice(); sigma = sigmaFromLevels(T, levels); }
   st.keyframes.push(kf);
   S = T; allStates.push(S);
@@ -288,6 +319,7 @@ function hingeKF(st, ops, opts = {}) {
 }
 function positionsKF(st, T, opts = {}) {
   const kf = { positions: roundS(T), ...opts.kf };
+  if (opts.levels) opts = { ...opts, levels: compactLevels(T, opts.levels) };
   if (opts.levels) { kf.layers = opts.levels.map(round); levels = opts.levels.slice(); sigma = sigmaFromLevels(T, levels); }
   if (opts.sigma) { kf.sigma = opts.sigma(T).map(round); sigma = kf.sigma; }
   st.keyframes.push(kf);
@@ -395,11 +427,16 @@ function compoundKF(st, states, dur, first = {}, nearState = null) {
   // Faces the fold does not move: re-stacking around them happens at once, not gradually
   // (a flap that turns over takes its final level as it passes vertical).
   const still = allFaces().map(f => faces[f].every(v => states.every(T => len(sub(T[v], T0[v])) < 1e-9)));
+  // On the way the moving faces fly over the stack (see flightLevels), in their order
+  // before the turn and after it.
+  const moving = allFaces().filter(f => !still[f]);
+  const fl = flightLevels(moving, lv0, lv1);
+  const lvA = lv0.map((l, f) => (still[f] ? l : fl.before[f])), lvB = lv1.map((l, f) => (still[f] ? l : fl.after[f]));
   states.forEach((T, i) => {
     const u = (i + 1) / states.length;
     positionsKF(st, T, {
       kf: { duration: dur / states.length, ...(i ? { chain: true } : first) },
-      levels: i === states.length - 1 ? lv1 : foldLevels(T, T0, lv0, end, lv1, u, still),
+      levels: i === states.length - 1 ? lv1 : foldLevels(T, T0, lvA, end, lvB, u, still),
     });
   });
 }
@@ -1078,6 +1115,7 @@ const model = {
   // Half the default gap: the frog base stacks up to 32 layers at a point, and with the
   // default the stack drew about six times as thick as the paper.
   layerGap: 0.002,
+  liftEase: true,
   steepSigma: 0.1,   // the same separation as the default (0.05 x 0.004) for flaps on edge
   creasePattern: {
     file_spec: 1.1,
