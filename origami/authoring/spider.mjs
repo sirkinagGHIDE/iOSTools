@@ -301,8 +301,9 @@ function stackFold(T, moved) {
 }
 // Levels for keyframe state T of a fold from (TA, lvA) to (TB, lvB), u in 0..1: a face that
 // turns over keeps its lvA level until it has turned, then takes lvB; others blend.
-function foldLevels(T, TA, lvA, TB, lvB, u) {
+function foldLevels(T, TA, lvA, TB, lvB, u, still = null) {
   return allFaces().map(f => {
+    if (still && still[f]) return lvB[f];
     const nA = faceNormal(TA, f)[2], sA = nA >= 0, sB = faceNormal(TB, f)[2] >= 0, sT = faceNormal(T, f)[2] >= 0;
     if (Math.abs(nA) < 1e-3) return sT === sB ? lvB[f] : lvA[f];
     if (sA === sB) return lvA[f] + (lvB[f] - lvA[f]) * u;
@@ -359,11 +360,14 @@ function physLevels(Tnear, Tflat, lv, T0) {
 function compoundKF(st, states, dur, first = {}, nearState = null) {
   const T0 = S, lv0 = levels.slice(), end = states.at(-1), near = nearState || states.at(-2) || T0;
   const lv1 = physLevels(near, end, lv0, T0);
+  // Faces the fold does not move: re-stacking around them happens at once, not gradually
+  // (a flap that turns over takes its final level as it passes vertical).
+  const still = allFaces().map(f => faces[f].every(v => states.every(T => len(sub(T[v], T0[v])) < 1e-9)));
   states.forEach((T, i) => {
     const u = (i + 1) / states.length;
     positionsKF(st, T, {
       kf: { duration: dur / states.length, ...(i ? { chain: true } : first) },
-      levels: i === states.length - 1 ? lv1 : foldLevels(T, T0, lv0, end, lv1, u),
+      levels: i === states.length - 1 ? lv1 : foldLevels(T, T0, lv0, end, lv1, u, still),
     });
   });
 }
