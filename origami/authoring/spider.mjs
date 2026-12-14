@@ -3,7 +3,7 @@
 
    Follows the 11-panel photo sequence: crease, square base, squash x4, kite fold and
    petal fold x4 (frog base), narrow, cut, reverse fold the legs, shape.
-   This pass covers the frog base (checkpoint 1).
+   Written so far: up to the narrowed frog base (checkpoints 1-2).
 
    Computes the crease pattern and every fold state with exact geometry, then writes the
    model data into ../index.html between the "BEGIN GENERATED MODEL: spider" /
@@ -76,9 +76,17 @@ const octLabel = (oi, name) => {
   return name + '_' + d + c;
 };
 
+/* Creases added by later steps ("cuts"): segments in canonical octant coordinates, applied
+   to every octant (the folds they come from are the same on all eight). A step that needs
+   one computes it in its folded state, records it, and the whole sequence is recomputed
+   with the refined pattern (a restart). */
+const EXTRA = [];
+class Restart extends Error {}
+function run() {
 let labels = [], coords = [];
 const faceOct = [];
 let faces = [];
+let PART = [];
 function onSeg2(p, a, b) {
   const ab = sub2(b, a), ap = sub2(p, a), L = Math.hypot(ab[0], ab[1]);
   if (Math.abs(cross2(ab, ap)) / L > 1e-9) return false;
@@ -124,6 +132,27 @@ function ensureVertex(p, name) {
       faces.push([...f.slice(hi), ...f.slice(0, lo + 1)]); faceOct.push(oi);
     }
   });
+  // Part of its octant each face belongs to (by the canonical vertices it has).
+  PART = faces.map((f, fi) => {
+    const oi = faceOct[fi], has = n => f.includes(labels.indexOf(octLabel(oi, n)));
+    if (has('C') && has('O')) return 'baseIn';
+    if (has('C')) return 'baseSide';
+    if (has('O')) return 'topUp';
+    if (has('N')) return 'petal';
+    return 'topSide';
+  });
+  // Later creases: each piece lies inside one face of the pattern as it was when it was made.
+  for (const cut of EXTRA) OCTANTS.forEach((_, oi) => cut.segs.forEach(([pc, qc], k) => {
+    const [d, c] = OCTANTS[oi], E = MID[d], C = CORNER[c];
+    const toSheet = ([u, v]) => [u * E[0] + v * (C[0] - E[0]), u * E[1] + v * (C[1] - E[1])];
+    const ip = ensureVertex(toSheet(pc), `${cut.name}_${d}${c}${k}a`), iq = ensureVertex(toSheet(qc), `${cut.name}_${d}${c}${k}b`);
+    const mid = [(coords[ip][0] + coords[iq][0]) / 2, (coords[ip][1] + coords[iq][1]) / 2];
+    const fi = faces.findIndex((f, j) => faceOct[j] === oi && f.includes(ip) && f.includes(iq) && inPoly(mid, f.map(v => coords[v])));
+    if (fi < 0) return;                                  // lies on an existing edge
+    const f = faces[fi], i = f.indexOf(ip), j = f.indexOf(iq), [lo, hi] = i < j ? [i, j] : [j, i];
+    faces[fi] = f.slice(lo, hi + 1);
+    faces.push([...f.slice(hi), ...f.slice(0, lo + 1)]); faceOct.push(oi); PART.push(PART[fi]);
+  }));
 }
 // Start each loop on a non-collinear corner (the renderer takes the normal from the first three).
 faces = faces.map(f => {
@@ -142,15 +171,6 @@ faces.forEach((f, fi) => f.forEach((a, j) => {
   edgeFaces[edgeMap.get(k)].push(fi);
 }));
 const edgeOf = (la, lb) => edgeMap.get(ekey(V[la], V[lb]));
-// Part of its octant each face belongs to (by the canonical vertices it has).
-const PART = faces.map((f, fi) => {
-  const oi = faceOct[fi], has = n => f.includes(V[octLabel(oi, n)]);
-  if (has('C') && has('O')) return 'baseIn';
-  if (has('C')) return 'baseSide';
-  if (has('O')) return 'topUp';
-  if (has('N')) return 'petal';
-  return 'topSide';
-});
 const octFaces = oi => faces.map((_, fi) => fi).filter(fi => faceOct[fi] === oi);
 const partFaces = (oi, ...parts) => octFaces(oi).filter(fi => parts.includes(PART[fi]));
 const vertsOf = fl => [...new Set(fl.flatMap(fi => faces[fi]))].sort((a, b) => a - b);
@@ -311,13 +331,21 @@ function physLevels(Tnear, Tflat, lv, T0) {
       const q = add(add(mul(P[0], (12 - a - b) / 12), mul(P[k], a / 12)), mul(P[k + 1], b / 12));
       if (inside(g, q)) { dz += pf(q)[2] - pg(q)[2]; n++; }
     }
-    const up = n && Math.abs(dz / n) > 1e-5 ? dz > 0 : (turned[f] && turned[g] ? lv[f] < lv[g] : lv[f] > lv[g]);
+    if (!n) {                          // thin overlap: sample g's side instead
+      const G = faces[g].map(v => Tflat[v]);
+      for (let a = 1; a < 24; a++) for (let b = 1; a + b < 24; b++) for (let k = 1; k < G.length - 1; k++) {
+        const q = add(add(mul(G[0], (24 - a - b) / 24), mul(G[k], a / 24)), mul(G[k + 1], b / 24));
+        if (inside(f, q)) { dz += pf(q)[2] - pg(q)[2]; n++; }
+      }
+    }
+    if (!n) continue;                  // touching only along an edge or at a point
+    const up = Math.abs(dz / n) > 1e-5 ? dz > 0 : (turned[f] && turned[g] ? lv[f] < lv[g] : lv[f] > lv[g]);
     above.set(f + ',' + g, up); above.set(g + ',' + f, !up);
   }
   const out = new Array(nF).fill(0), state = new Array(nF).fill(0);
   const visit = f => {
     if (state[f] === 2) return out[f];
-    if (state[f] === 1) throw new Error('physLevels: cyclic layer order');
+    if (state[f] === 1) throw new Error(`physLevels: cyclic layer order at face ${f} (${faceOct[f]} ${PART[f]}) in step ${steps.length}`);
     state[f] = 1;
     let m = -1;
     for (const g of F) if (g !== f && above.get(f + ',' + g)) m = Math.max(m, visit(g));
@@ -328,8 +356,8 @@ function physLevels(Tnear, Tflat, lv, T0) {
 }
 // A compound fold given as a list of states ending flat: emits one positions keyframe per
 // state, with levels from the geometry at the end and blended on the way.
-function compoundKF(st, states, dur, first = {}) {
-  const T0 = S, lv0 = levels.slice(), end = states.at(-1), near = states.at(-2) || T0;
+function compoundKF(st, states, dur, first = {}, nearState = null) {
+  const T0 = S, lv0 = levels.slice(), end = states.at(-1), near = nearState || states.at(-2) || T0;
   const lv1 = physLevels(near, end, lv0, T0);
   states.forEach((T, i) => {
     const u = (i + 1) / states.length;
@@ -522,8 +550,7 @@ function squash(st, dur) {
   // (a) lift the fin to vertical, rigidly
   for (const ph of [30, 60, 90]) states.push(applyHinge(S0, finV, O, Cw, ph * DEG));
   // (b) open and squash
-  for (let k = 1; k <= 14; k++) {
-    const psi = 90 * (1 - Math.cos(Math.PI * k / 28)) / (1 - Math.cos(Math.PI / 2));  // ease toward flat
+  const at = psi => {
     const ps = Math.min(90, psi) * DEG, c = Math.cos(ps);
     const beta = 2 * t * c / (1 + t * t * c * c), alpha = 1 - beta * t * c;
     const Ew = add(O, add(mul(a, alpha), mul(z, beta)));
@@ -534,10 +561,14 @@ function squash(st, dur) {
       const m = rigidMap(S0[V.O], S0[P], S0[E], O, P1, Ew);
       for (const v of top(oi)) T[v] = m(S0[v]);
     }
-    states.push(k === 14 ? flatten(T) : T);
+    return T;
+  };
+  for (let k = 1; k <= 14; k++) {
+    const psi = 90 * (1 - Math.cos(Math.PI * k / 28));  // ease toward flat
+    states.push(k === 14 ? flatten(at(90)) : at(psi));
   }
   const arrows = [{ from: E, axisPoints: [O.map(round), Cw.map(round)], angle: 180 }];
-  compoundKF(st, states, dur, { arrows });
+  compoundKF(st, states, dur, { arrows }, at(89.5));
   squashed.add(o1); squashed.add(o2);
 }
 
@@ -579,8 +610,13 @@ function frontKite() {
 function kiteFold(st, dur) {
   const kite = frontKite();
   const ops = kite.map(oi => {
-    const P = vOf(oi, 'P');
-    return { list: [P], a: vOf(oi, 'C'), b: vOf(oi, 'R'), angle: valleyAngle(S, [P], S[vOf(oi, 'C')], S[vOf(oi, 'R')], 180) };
+    const P = vOf(oi, 'P'), A = S[vOf(oi, 'C')], B = S[vOf(oi, 'R')], k = norm(sub(B, A));
+    const off = v => !onLine(S[v], A, k), side = v => Math.sign(cross2(sub2(B, A), sub2(S[v], A)));
+    const ps = side(P);
+    // the flap: every face of the half-page's side parts that lies on P's side of the crease
+    const flap = partFaces(oi, 'baseSide', 'topSide').filter(f => faces[f].every(v => !off(v) || side(v) === ps));
+    const list = vertsOf(flap).filter(off);
+    return { list, a: vOf(oi, 'C'), b: vOf(oi, 'R'), angle: valleyAngle(S, list, A, B, 180) };
   });
   let T = S; ops.forEach(o => { T = applyHinge(T, o.list, T[o.a], T[o.b], o.angle * DEG); });
   T = flatten(T);
@@ -602,10 +638,14 @@ function petalFold(st, dur) {
   const lift = rotate(S0[E], Ql, kq, 10 * DEG)[2] > S0[E][2] ? 1 : -1;
   const gam = kite.map(() => 0);
   const states = [];
-  const TH = [8, 18, 30, 44, 58, 72, 86, 100, 114, 128, 142, 154, 164, 172, 177, 180];
+  const TH = [8, 18, 30, 44, 58, 72, 86, 100, 114, 128, 142, 154, 164, 172, 177, 179.5, 180];
   for (const th of TH) {
     const T = clone(S0);
     T[E] = rotate(S0[E], Ql, kq, lift * th * DEG);
+    for (const oi of kite) {
+      const m = rigidMap(S0[vOf(oi, 'Q')], S0[vOf(oi, 'N')], S0[E], S0[vOf(oi, 'Q')], S0[vOf(oi, 'N')], T[E]);
+      for (const v of vertsOf(partFaces(oi, 'petal'))) T[v] = m(S0[v]);
+    }
     kite.forEach((oi, i) => {
       const P = vOf(oi, 'P'), C = vOf(oi, 'C'), Q = vOf(oi, 'Q'), R = vOf(oi, 'R');
       const kc = norm(sub(S0[Q], S0[C]));
@@ -617,14 +657,16 @@ function petalFold(st, dur) {
       gam[i] = g;
       T[P] = Pg(g);
       const m = rigidMap(S0[Q], S0[E], S0[P], T[Q], T[E], T[P]);
-      T[R] = m(S0[R]);
+      for (const v of vertsOf(partFaces(oi, 'topSide'))) T[v] = m(S0[v]);
+      for (const v of vertsOf(partFaces(oi, 'baseSide'))) if (v !== P) T[v] = rotate(S0[v], S0[C], kc, s * g);
     });
     states.push(th === 180 ? flatten(T) : T);
   }
   const arrows = [
     { from: E, axisPoints: [Ql.map(round), Qr.map(round)], angle: lift * 180 },
   ];
-  compoundKF(st, states, dur, { arrows });
+  const near = states.splice(TH.indexOf(179.5), 1)[0];   // layer order only, not a keyframe
+  compoundKF(st, states, dur, { arrows }, near);
   kite.forEach(oi => petaled.add(oi));
 }
 function bisect(f, lo, hi, it = 60) { let flo = f(lo); for (let i = 0; i < it; i++) { const m = (lo + hi) / 2, fm = f(m); if ((fm < 0) === (flo < 0)) { lo = m; flo = fm; } else hi = m; } return (lo + hi) / 2; }
@@ -684,6 +726,124 @@ const SIDE_FACES = allFaces().filter(f => PART[f] === 'baseSide' || PART[f] === 
   st.result = 'Frog base.';
 }
 
+/* ---------------- narrowing ---------------- */
+// Line through a convex flat face (current state) -> the piece inside it, in sheet coords.
+function clipToFace(f, A, D) {
+  const P = faces[f].map(v => S[v]);
+  let ar = 0; for (let i = 0; i < P.length; i++) ar += cross2(P[i], P[(i + 1) % P.length]);
+  const sg = Math.sign(ar);
+  let t0 = -Infinity, t1 = Infinity;
+  for (let i = 0; i < P.length; i++) {
+    const e = sub2(P[(i + 1) % P.length], P[i]);
+    const c0 = sg * cross2(e, sub2(A, P[i])), c1 = sg * cross2(e, D);
+    if (Math.abs(c1) < 1e-12) { if (c0 < 1e-9) return null; continue; }
+    const u = -c0 / c1;
+    if (c1 > 0) t0 = Math.max(t0, u); else t1 = Math.min(t1, u);
+  }
+  if ((t1 - t0) * Math.hypot(D[0], D[1]) < 1e-6) return null;
+  const fv = faces[f];
+  const toFlat = X => {
+    for (let j = 1; j < fv.length - 1; j++) {
+      const a = fv[0], b = fv[j], c = fv[j + 1];
+      const d = cross2(sub2(S[b], S[a]), sub2(S[c], S[a]));
+      if (Math.abs(d) < 1e-9) continue;
+      const w1 = cross2(sub2(X, S[a]), sub2(S[c], S[a])) / d, w2 = cross2(sub2(S[b], S[a]), sub2(X, S[a])) / d;
+      return [0, 1].map(k => coords[a][k] + w1 * (coords[b][k] - coords[a][k]) + w2 * (coords[c][k] - coords[a][k]));
+    }
+    throw new Error('degenerate face');
+  };
+  return [toFlat([A[0] + t0 * D[0], A[1] + t0 * D[1]]), toFlat([A[0] + t1 * D[0], A[1] + t1 * D[1]])];
+}
+// Record a crease along a line through all faces of octant oi (current flat state), in
+// canonical octant coordinates, and restart.
+function requireCut(name, oi, A, D) {
+  if (EXTRA.some(c => c.name === name)) return;
+  const [d, c] = OCTANTS[oi], E = MID[d], C = CORNER[c], CE = sub2(C, E);
+  const canon = p => [p[0] * E[0] + p[1] * E[1], p[0] * CE[0] + p[1] * CE[1]];
+  const segs = [];
+  for (const f of octFaces(oi)) {
+    if (Math.abs(Math.abs(faceNormal(S, f)[2]) - 1) > 1e-6) throw new Error(`cut ${name}: face ${f} is not flat`);
+    const pq = clipToFace(f, A, D);
+    if (pq) segs.push(pq.map(canon));
+  }
+  if (!segs.length) throw new Error(`cut ${name} crosses no face`);
+  EXTRA.push({ name, segs });
+  throw new Restart(name);
+}
+const narrowed = new Set();
+// The fold that lays a half-page's lower edge (Q-C) on the spine: the bisector at C.
+function narrowOp(oi) {
+  const C = S[vOf(oi, 'C')], O = S[V.O], Q = S[vOf(oi, 'Q')];
+  const u = norm(sub(O, C)), w = norm(sub(Q, C)), D = norm(add(u, w));
+  requireCut('nar', oi, C, D);
+  const sideOf = p => Math.sign(cross2(D, sub2(p, C)));
+  const qs = sideOf(Q);
+  const moved = octFaces(oi).filter(f => {
+    const sides = faces[f].map(v => sideOf(S[v]) * (Math.abs(cross2(D, sub2(S[v], C))) < 1e-7 ? 0 : 1));
+    if (sides.some(x => x === qs) && sides.some(x => x === -qs)) throw new Error(`narrow: face ${f} straddles the crease`);
+    return sides.some(x => x === qs);
+  });
+  const list = vertsOf(moved).filter(v => Math.abs(cross2(D, sub2(S[v], C))) > 1e-7);
+  const keepV = new Set(vertsOf(allFaces().filter(f => !moved.includes(f))));
+  for (const v of list) if (keepV.has(v)) throw new Error('narrow: flap is attached beyond the crease');
+  // Nothing of another half-page may lie between the flap's layers.
+  for (const g of allFaces()) if (!moved.includes(g) && moved.some(m => overlap(S, g, m) && levels[g] > levels[m]))
+    { const q = faceCentroid(S, g); const stack = allFaces().filter(f => { const P = faces[f].map(v => S[v]); let sg = 0; for (let i = 0; i < P.length; i++) { const c = cross2(sub2(P[(i + 1) % P.length], P[i]), sub2(q, P[i])); if (Math.abs(c) < 1e-9 || (sg && Math.sign(c) !== sg)) return false; sg = Math.sign(c); } return true; })
+        .sort((a, b) => levels[b] - levels[a]).map(f => `${f}:${faceOct[f]}${PART[f]}@${levels[f]}${moved.includes(f) ? '*' : ''}`);
+      throw new Error(`narrow: face ${g} (${faceOct[g]}${PART[g]}) lies inside the flap of octant ${oi}; stack at ${q.map(x => x.toFixed(3))}: ${stack.join(' ')}`); }
+  const pb = add(C, D);
+  return { list, pa: C, pb, angle: valleyAngle(S, list, C, pb, 180), moved, oi };
+}
+function narrowPair(st, dur) {
+  const pair = [spineStack(-1)[0].oi, spineStack(1)[0].oi];
+  const ops = pair.map(narrowOp);
+  let T = S; ops.forEach(o => { T = applyHinge(T, o.list, o.pa, o.pb, o.angle * DEG); });
+  T = flatten(T);
+  const save = levels; let lv = levels;
+  ops.forEach(o => { levels = lv; lv = stackFold(T, o.moved); });
+  levels = save;
+  hingeKF(st, ops.map(({ list, pa, pb, angle }) => ({ list, pa, pb, angle })), { kf: { duration: dur }, levels: lv });
+  pair.forEach(oi => narrowed.add(oi));
+}
+// A plain face in front: the under parts of two half-pages joined along a diagonal.
+const plainExposed = () => {
+  const R = spineStack(1)[0], L = spineStack(-1)[0];
+  return !!(R && L && R.k === 'B' && L.k === 'B' && OCTANTS[R.oi][1] === OCTANTS[L.oi][1] && !narrowed.has(R.oi));
+};
+const PREF_PAGES = [{ pages: 1 }, { turn: true }, { turn: true, pages: 1 }, { pages: -1 }, { turn: true, pages: -1 }];
+
+/* ---------------- STEP 8 — show a plain face ---------------- */
+{
+  const st = step({
+    title: 'Turn a flap to show a plain face',
+    instruction: 'Turn the top right layer over to the left like a page. The front is now a plain diamond with no flaps on it.',
+    camera: cam([0.45, -1.5, 1.8], [0, -0.12, 0.1]), fullLift: true,
+  });
+  doMoves(st, planMoves(plainExposed, PREF_PAGES), 1.0, 1.0);
+}
+/* ---------------- STEP 9 — narrow the lower point ---------------- */
+{
+  const st = step({
+    title: 'Narrow the lower point',
+    instruction: 'Fold the lower edges of the top layer in to the centre line, through all of that layer. The long lower point becomes narrow.',
+    camera: cam([0.45, -1.5, 1.8], [0, -0.12, 0.1]), fullLift: true,
+  });
+  narrowPair(st, 1.4);
+}
+/* ---------------- STEP 10 — narrow the other three sides ---------------- */
+{
+  const st = step({
+    title: 'Narrow the other three sides',
+    instruction: 'Turn over and narrow that side the same way. Turn a layer over like a page until the next plain face shows, narrow it, and repeat until all four sides are narrow.',
+    camera: cam([0.45, -1.5, 1.8], [0, -0.12, 0.1]), fullLift: true,
+  });
+  const PREF = [{ turn: true }, { pages: 1 }, { turn: true, pages: 1 }, { pages: -1 }, { turn: true, pages: -1 }];
+  for (let n = 0; n < 3; n++) {
+    doMoves(st, planMoves(plainExposed, PREF), 1.0, 0.9);
+    narrowPair(st, 1.1);
+  }
+}
+
 /* ---------------- checks ---------------- */
 function exposedColors(T, lv, label) {
   const up = [], down = [];
@@ -695,7 +855,7 @@ function exposedColors(T, lv, label) {
   const bad = [...up.filter(f => faceNormal(T, f)[2] <= 0), ...down.filter(f => faceNormal(T, f)[2] >= 0)];
   console.log(`${label}: ${up.length} faces visible from above, ${down.length} from below -> ${bad.length ? 'WRONG COLOR on faces ' + bad.join(',') : 'all colored side out'}`);
 }
-exposedColors(S, levels, 'frog base');
+exposedColors(S, levels, 'narrowed frog base');
 const rest = edges.map(([a, b]) => len(sub(flat[a], flat[b])));
 let worst = 0;
 allStates.forEach((T, si) => edges.forEach(([a, b], e) => {
@@ -728,6 +888,18 @@ const assign = edges.map((e, i) => (edgeFaces[i].length === 1 ? 'B' : 'F'));
   }));
 }
 
+return { coords, labels, faces, edges, assign, steps, nV, nF };
+} // run
+
+let RUN;
+for (let pass = 1; ; pass++) {
+  try { RUN = run(); break; } catch (e) {
+    if (!(e instanceof Restart)) throw e;
+    console.log(`pass ${pass}: added crease "${e.message}", recomputing`);
+    if (pass > 10) throw new Error('too many passes');
+  }
+}
+const { coords, labels, faces, edges, assign, steps, nV, nF } = RUN;
 /* ---------------- emit ---------------- */
 const model = {
   name: 'Spider',
