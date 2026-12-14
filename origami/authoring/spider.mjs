@@ -2,8 +2,11 @@
 /* Authoring script for the Spider model (one sheet, one scissors cut).
 
    Follows the 11-panel photo sequence: crease, square base, squash x4, kite fold and
-   petal fold x4 (frog base), narrow, cut, reverse fold the legs, shape.
-   Written so far: up to the narrowed frog base (checkpoints 1-2).
+   petal fold x4 (frog base), narrow, cut, fold the legs out, shape.
+   The legs fold out with plain valley folds (the photo's reverse folds put each leg's end
+   between its layers; the flat position is the same, the layer order near the crease is
+   not). The cut is in the crease pattern from the start (edges 'C', corner vertices
+   doubled) and shows from step 11 on.
 
    Computes the crease pattern and every fold state with exact geometry, then writes the
    model data into ../index.html between the "BEGIN GENERATED MODEL: spider" /
@@ -35,7 +38,7 @@ function rotate(p, A, k, ang) { // Rodrigues, k unit
   const r = add(add(mul(v, c), mul(cross(k, v), s)), mul(k, dot(k, v) * (1 - c)));
   return add(r, A);
 }
-const round = x => Math.round(x * 1e6) / 1e6 || 0;
+const round = x => Math.round(x * 1e5) / 1e5 || 0;   // 1e-5 of a 2-unit sheet: far below a pixel
 const ekey = (a, b) => (a < b ? a + ',' + b : b + ',' + a);
 const cross2 = (a, b) => a[0] * b[1] - a[1] * b[0];
 const sub2 = (a, b) => [a[0] - b[0], a[1] - b[1]];
@@ -67,11 +70,18 @@ const octPoint = (oi, name) => {        // canonical point -> sheet coordinates 
   const [d, c] = OCTANTS[oi], E = MID[d], C = CORNER[c], [u, v] = CANON[name];
   return [u * E[0] + v * (C[0] - E[0]), u * E[1] + v * (C[1] - E[1])];
 };
+// The scissors cut (step 11) runs along each diagonal from the corner to X, halfway to the
+// centre. The two octants at a corner each get their own copy of the corner vertex (C_c and
+// C_c2), so the cut's two sides are separate edges; they lie together until the cut.
+const SLIT = 0.5;
+CANON.X = [SLIT, SLIT];
+const secondAtCorner = oi => OCTANTS.findIndex(([, c]) => c === OCTANTS[oi][1]) !== oi;
 const octLabel = (oi, name) => {
   const [d, c] = OCTANTS[oi];
   if (name === 'O') return 'O';
   if (name === 'E') return 'E_' + d;
-  if (name === 'C') return 'C_' + c;
+  if (name === 'C') return 'C_' + c + (secondAtCorner(oi) ? '2' : '');
+  if (name === 'X') return 'X_' + c;
   if (name === 'N') return 'N_' + d;
   return name + '_' + d + c;
 };
@@ -87,6 +97,7 @@ let labels = [], coords = [];
 const faceOct = [];
 let faces = [];
 let PART = [];
+const ORIGIN = [];   // face a later crease was cut from (pieces stay one layer while flat together)
 function onSeg2(p, a, b) {
   const ab = sub2(b, a), ap = sub2(p, a), L = Math.hypot(ab[0], ab[1]);
   if (Math.abs(cross2(ab, ap)) / L > 1e-9) return false;
@@ -97,15 +108,22 @@ function inPoly(p, P) {
   for (let i = 0; i < P.length; i++) if (cross2(sub2(P[(i + 1) % P.length], P[i]), sub2(p, P[i])) < 1e-9) return false;
   return true;
 }
-const findV = p => coords.findIndex(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-7);
-function ensureVertex(p, name) {
-  const i = findV(p);
+// A vertex at p for octant oi (any octant if oi is undefined): an existing one of that
+// octant's, else a new one split into every edge through p that the octant has (an edge
+// it shares with a neighbour splits on both sides; one side of the cut does not).
+function ensureVertex(p, name, oi) {
+  const byName = labels.indexOf(name);
+  if (byName >= 0) return byName;
+  const mine = fi => oi === undefined || faceOct[fi] === oi;
+  const own = new Set(faces.flatMap((f, fi) => (mine(fi) ? f : [])));
+  const i = coords.findIndex((q, j) => own.has(j) && Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-7);
   if (i >= 0) return i;
+  const ownEdges = new Set(faces.flatMap((f, fi) => (mine(fi) ? f.map((a, k) => ekey(a, f[(k + 1) % f.length])) : [])));
   const v = coords.length; coords.push(p.slice()); labels.push(name);
   let placed = false;
   for (const f of faces) for (let k = 0; k < f.length; k++) {
     const a = f[k], b = f[(k + 1) % f.length];
-    if (onSeg2(p, coords[a], coords[b])) { f.splice(k + 1, 0, v); placed = true; break; }
+    if (onSeg2(p, coords[a], coords[b]) && ownEdges.has(ekey(a, b))) { f.splice(k + 1, 0, v); placed = true; break; }
   }
   if (!placed) throw new Error(`vertex ${name} is not on an edge`);
   return v;
@@ -113,7 +131,7 @@ function ensureVertex(p, name) {
 {
   const addV = (l, p) => { labels.push(l); coords.push(p); return coords.length - 1; };
   addV('O', [0, 0]);
-  for (const c in CORNER) addV('C_' + c, CORNER[c]);
+  for (const c in CORNER) { addV('C_' + c, CORNER[c]); addV('C_' + c + '2', CORNER[c]); }
   for (const d in MID) addV('E_' + d, MID[d]);
   OCTANTS.forEach((_, oi) => {
     const f = ['O', 'E', 'C'].map(n => labels.indexOf(octLabel(oi, n)));
@@ -121,9 +139,11 @@ function ensureVertex(p, name) {
     if (cross2(sub2(B, A), sub2(C, A)) < 0) f.reverse();
     faces.push(f); faceOct.push(oi);
   });
+  // The cut's inner end: one vertex shared by both octants at the corner (O-X stays joined).
+  OCTANTS.forEach((_, oi) => { if (!secondAtCorner(oi)) ensureVertex(octPoint(oi, 'X'), octLabel(oi, 'X')); });
   OCTANTS.forEach((_, oi) => {
     for (const [pn, qn] of SEGS) {
-      const ip = ensureVertex(octPoint(oi, pn), octLabel(oi, pn)), iq = ensureVertex(octPoint(oi, qn), octLabel(oi, qn));
+      const ip = ensureVertex(octPoint(oi, pn), octLabel(oi, pn), oi), iq = ensureVertex(octPoint(oi, qn), octLabel(oi, qn), oi);
       const mid = [(coords[ip][0] + coords[iq][0]) / 2, (coords[ip][1] + coords[iq][1]) / 2];
       const fi = faces.findIndex((f, k) => faceOct[k] === oi && f.includes(ip) && f.includes(iq) && inPoly(mid, f.map(v => coords[v])));
       if (fi < 0) throw new Error(`segment ${pn}-${qn} in octant ${oi} splits no face`);
@@ -141,17 +161,18 @@ function ensureVertex(p, name) {
     if (has('N')) return 'petal';
     return 'topSide';
   });
+  faces.forEach((_, fi) => { ORIGIN[fi] = fi; });
   // Later creases: each piece lies inside one face of the pattern as it was when it was made.
-  for (const cut of EXTRA) OCTANTS.forEach((_, oi) => cut.segs.forEach(([pc, qc], k) => {
+  for (const cut of EXTRA) OCTANTS.forEach((_, oi) => cut.octs && !cut.octs.includes(oi) ? null : cut.segs.forEach(([pc, qc], k) => {
     const [d, c] = OCTANTS[oi], E = MID[d], C = CORNER[c];
     const toSheet = ([u, v]) => [u * E[0] + v * (C[0] - E[0]), u * E[1] + v * (C[1] - E[1])];
-    const ip = ensureVertex(toSheet(pc), `${cut.name}_${d}${c}${k}a`), iq = ensureVertex(toSheet(qc), `${cut.name}_${d}${c}${k}b`);
+    const ip = ensureVertex(toSheet(pc), `${cut.name}_${d}${c}${k}a`, oi), iq = ensureVertex(toSheet(qc), `${cut.name}_${d}${c}${k}b`, oi);
     const mid = [(coords[ip][0] + coords[iq][0]) / 2, (coords[ip][1] + coords[iq][1]) / 2];
     const fi = faces.findIndex((f, j) => faceOct[j] === oi && f.includes(ip) && f.includes(iq) && inPoly(mid, f.map(v => coords[v])));
     if (fi < 0) return;                                  // lies on an existing edge
     const f = faces[fi], i = f.indexOf(ip), j = f.indexOf(iq), [lo, hi] = i < j ? [i, j] : [j, i];
     faces[fi] = f.slice(lo, hi + 1);
-    faces.push([...f.slice(hi), ...f.slice(0, lo + 1)]); faceOct.push(oi); PART.push(PART[fi]);
+    faces.push([...f.slice(hi), ...f.slice(0, lo + 1)]); faceOct.push(oi); PART.push(PART[fi]); ORIGIN.push(ORIGIN[fi]);
   }));
 }
 // Start each loop on a non-collinear corner (the renderer takes the normal from the first three).
@@ -171,6 +192,9 @@ faces.forEach((f, fi) => f.forEach((a, j) => {
   edgeFaces[edgeMap.get(k)].push(fi);
 }));
 const edgeOf = (la, lb) => edgeMap.get(ekey(V[la], V[lb]));
+// One-face edges inside the square are the two sides of the scissors cut.
+const inside = ([a, b]) => [0, 1].every(k => Math.abs((coords[a][k] + coords[b][k]) / 2) < 1 - 1e-9);
+const slitEdges = edges.filter((e, i) => edgeFaces[i].length === 1 && inside(e));
 const octFaces = oi => faces.map((_, fi) => fi).filter(fi => faceOct[fi] === oi);
 const partFaces = (oi, ...parts) => octFaces(oi).filter(fi => parts.includes(PART[fi]));
 const vertsOf = fl => [...new Set(fl.flatMap(fi => faces[fi]))].sort((a, b) => a - b);
@@ -343,17 +367,24 @@ function physLevels(Tnear, Tflat, lv, T0) {
     const up = Math.abs(dz / n) > 1e-5 ? dz > 0 : (turned[f] && turned[g] ? lv[f] < lv[g] : lv[f] > lv[g]);
     above.set(f + ',' + g, up); above.set(g + ',' + f, !up);
   }
+  // Pieces of one face split by a later crease, still flat against each other, are one layer.
+  const grp = F.slice(), root = f => (grp[f] === f ? f : (grp[f] = root(grp[f])));
+  edgeFaces.forEach(fs => {
+    if (fs.length !== 2 || ORIGIN[fs[0]] !== ORIGIN[fs[1]]) return;
+    if ([Tnear, Tflat].every(T => dot(faceNormal(T, fs[0]), faceNormal(T, fs[1])) > 1 - 1e-9)) grp[root(fs[0])] = root(fs[1]);
+  });
+  const members = new Map(); F.forEach(f => { const r = root(f); if (!members.has(r)) members.set(r, []); members.get(r).push(f); });
   const out = new Array(nF).fill(0), state = new Array(nF).fill(0);
-  const visit = f => {
-    if (state[f] === 2) return out[f];
-    if (state[f] === 1) throw new Error(`physLevels: cyclic layer order at face ${f} (${faceOct[f]} ${PART[f]}) in step ${steps.length}`);
-    state[f] = 1;
+  const visit = r => {
+    if (state[r] === 2) return out[r];
+    if (state[r] === 1) throw new Error(`physLevels: cyclic layer order at face ${r} (${faceOct[r]} ${PART[r]}) in step ${steps.length}`);
+    state[r] = 1;
     let m = -1;
-    for (const g of F) if (g !== f && above.get(f + ',' + g)) m = Math.max(m, visit(g));
-    state[f] = 2; return (out[f] = m + 1);
+    for (const f of members.get(r)) for (const g of F) if (root(g) !== r && above.get(f + ',' + g)) m = Math.max(m, visit(root(g)));
+    state[r] = 2; return (out[r] = m + 1);
   };
-  F.forEach(visit);
-  return out;
+  F.forEach(f => visit(root(f)));
+  return F.map(f => out[root(f)]);
 }
 // A compound fold given as a list of states ending flat: emits one positions keyframe per
 // state, with levels from the geometry at the end and blended on the way.
@@ -395,7 +426,9 @@ function compoundKF(st, states, dur, first = {}, nearState = null) {
   });
   st.creases = [];
   for (const d in MID) st.creases.push({ edge: [V.O, V['N_' + d]], type: 'V' }, { edge: [V['N_' + d], V['E_' + d]], type: 'V' });
-  for (const c in CORNER) st.creases.push({ edge: [V.O, V['C_' + c]], type: 'M' });
+  // The diagonals: every edge along them (the cut's two sides included; later creases split them).
+  const onDiag = v => Math.abs(Math.abs(coords[v][0]) - Math.abs(coords[v][1])) < 1e-9;
+  edges.forEach(([a, b]) => { if (onDiag(a) && onDiag(b) && Math.sign(coords[a][0] * coords[b][0]) >= 0 && Math.sign(coords[a][1] * coords[b][1]) >= 0) st.creases.push({ edge: [a, b], type: 'M' }); });
   // 4-fold symmetric collapse with one degree of freedom (see flapping-bird.mjs, step 3).
   const S0 = S;
   const Cs = Object.keys(CORNER).map(c => V['C_' + c]);
@@ -552,7 +585,7 @@ function squash(st, dur) {
   const finV = vertsOf([...octFaces(o1), ...octFaces(o2)]).filter(v => !onLine(S0[v], O, a));
   const states = [];
   // (a) lift the fin to vertical, rigidly
-  for (const ph of [30, 60, 90]) states.push(applyHinge(S0, finV, O, Cw, ph * DEG));
+  for (const ph of [15, 30, 45, 60, 75, 90]) states.push(applyHinge(S0, finV, O, Cw, ph * DEG));
   // (b) open and squash
   const at = psi => {
     const ps = Math.min(90, psi) * DEG, c = Math.cos(ps);
@@ -760,7 +793,7 @@ function clipToFace(f, A, D) {
 }
 // Record a crease along a line through all faces of octant oi (current flat state), in
 // canonical octant coordinates, and restart.
-function requireCut(name, oi, A, D) {
+function requireCut(name, oi, A, D, octs = null) {
   if (EXTRA.some(c => c.name === name)) return;
   const [d, c] = OCTANTS[oi], E = MID[d], C = CORNER[c], CE = sub2(C, E);
   const canon = p => [p[0] * E[0] + p[1] * E[1], p[0] * CE[0] + p[1] * CE[1]];
@@ -771,7 +804,7 @@ function requireCut(name, oi, A, D) {
     if (pq) segs.push(pq.map(canon));
   }
   if (!segs.length) throw new Error(`cut ${name} crosses no face`);
-  EXTRA.push({ name, segs });
+  EXTRA.push({ name, segs, ...(octs ? { octs } : {}), ...(name.startsWith('leg') ? { yIn: legYIn[oi] } : {}) });
   throw new Restart(name);
 }
 const narrowed = new Set();
@@ -848,6 +881,134 @@ const PREF_PAGES = [{ pages: 1 }, { turn: true }, { turn: true, pages: 1 }, { pa
   }
 }
 
+/* ---------------- STEP 11 — cut the long points, turn the model around ---------------- */
+{
+  const cutLen = slitEdges.reduce((acc, [a, b]) => acc + Math.hypot(coords[a][0] - coords[b][0], coords[a][1] - coords[b][1]), 0);
+  if (Math.abs(cutLen - 8 * (1 - SLIT) * R2) > 1e-9) throw new Error(`cut edges have total length ${cutLen}`);
+  // Until now both copies of each corner went everywhere together.
+  for (const c in CORNER) allStates.forEach((T, si) => {
+    if (len(sub(T[V['C_' + c]], T[V['C_' + c + '2']])) > 1e-9) throw new Error(`corner ${c} copies part in state ${si}`);
+  });
+  const st = step({
+    title: 'Cut the long points in two',
+    instruction: 'With scissors, cut each of the four long lower points in half lengthwise, along the centre line, up to the middle of the model. That makes eight legs. Turn the model around so the legs point away from you.',
+    camera: cam([0.45, -1.7, 2.0], [0, 0, 0.05]), fullLift: true,
+  });
+  st.creases = slitEdges.map(([a, b]) => ({ edge: [a, b], type: 'S' }));
+  st.cuts = slitEdges.map(e => e.slice());
+  const all = S.map((_, i) => i);
+  hingeKF(st, [{ list: all, pa: [0, 0, 0], pb: [0, 0, 1], angle: 180 }], { kf: { duration: 1.6 } });
+}
+
+/* ---------------- legs ---------------- */
+// After the turn the legs point +y from the hips (y = 0) to the tips (the corners).
+// Each leg is one octant's half of a long point: fold its end out to the side over a
+// crease from the centre line, so it leaves at `theta` degrees from +y. Legs fold top
+// layer first, each crease further out than the last, so no folded leg covers the next.
+const LEG_THETA = [140, 106, 74, 42];
+const legDone = new Map();               // oi -> { list, a, b } (moved vertices, crease ends)
+const legNext = { 1: 0.03, '-1': 0.03 };
+const legYIn = {};
+function topLeg(side) {
+  const q = [side * 0.02, 0.06];
+  let best = null;
+  allFaces().forEach(f => {
+    if (legDone.has(faceOct[f])) return;
+    const P = faces[f].map(v => S[v]);
+    let sg = 0;
+    for (let i = 0; i < P.length; i++) { const c = cross2(sub2(P[(i + 1) % P.length], P[i]), sub2(q, P[i])); if (Math.abs(c) < 1e-9 || (sg && Math.sign(c) !== sg)) return; sg = Math.sign(c); }
+    if (!best || levels[f] > levels[best]) best = f;
+  });
+  if (best === null) throw new Error('topLeg: no leg left on side ' + side);
+  return faceOct[best];
+}
+function legOp(oi, side, theta) {
+  const phi = theta / 2 * DEG, D = [side * Math.sin(phi), Math.cos(phi), 0];
+  // Keep the crease clear of the leg's existing vertices (tiny faces bend in interpolation).
+  const pts = vertsOf(octFaces(oi)).map(v => S[v]).filter(p => p[1] > -1e-6);
+  let yIn = legNext[side];
+  const fresh = !EXTRA.some(c => c.name === 'leg' + oi);
+  if (fresh) for (let k = 0; k < 60; k++) {
+    const A0 = [0, yIn];
+    if (pts.every(p => Math.abs(cross2(D, sub2(p, A0))) > 0.025)) break;
+    yIn += 0.004;
+  }
+  if (!fresh) yIn = EXTRA.find(c => c.name === 'leg' + oi).yIn;
+  const A = [0, yIn, 0];
+  legYIn[oi] = yIn;
+  requireCut('leg' + oi, oi, A, D, [oi]);
+  const crease = labels.map((l, v) => (l.startsWith(`leg${oi}_`) ? v : -1)).filter(v => v >= 0);
+  const on = p => Math.abs(cross2(D, sub2(p, A))) < 1e-7;
+  if (!crease.every(v => on(S[v]))) throw new Error(`leg ${oi}: crease vertices off the line`);
+  const sideOf = p => Math.sign(cross2(D, sub2(p, A)));
+  const ts = sideOf(S[vOf(oi, 'C')]);
+  const moved = octFaces(oi).filter(f => {
+    const sides = faces[f].filter(v => !on(S[v])).map(v => sideOf(S[v]));
+    if (sides.includes(ts) && sides.includes(-ts)) throw new Error(`leg ${oi}: face ${f} straddles the crease`);
+    return sides.includes(ts);
+  });
+  const list = vertsOf(moved).filter(v => !on(S[v]));
+  const keepV = new Set(vertsOf(allFaces().filter(f => !moved.includes(f))));
+  for (const v of list) if (keepV.has(v)) throw new Error(`leg ${oi}: the leg is attached beyond its crease (vertex ${labels[v]})`);
+  for (const g of allFaces()) if (!moved.includes(g) && moved.some(m => overlap(S, g, m) && levels[g] > levels[m]))
+    throw new Error(`leg ${oi}: face ${g} (${faceOct[g]} ${PART[g]}) lies on top of the leg`);
+  const ys = crease.map(v => S[v][1]);
+  legNext[side] = Math.max(...ys) + 0.02;
+  const ends = crease.slice().sort((u, w) => dot(S[u], D) - dot(S[w], D));
+  const a = ends[0], b = ends.at(-1);
+  return { oi, list, moved, a, b, angle: valleyAngle(S, list, S[a], S[b], 180) };
+}
+function foldLegPair(st, rank, dur) {
+  const ops = [1, -1].map(side => legOp(topLeg(side), side, LEG_THETA[rank]));
+  let T = S; ops.forEach(o => { T = applyHinge(T, o.list, T[o.a], T[o.b], o.angle * DEG); });
+  T = flatten(T);
+  const save = levels; let lv = levels;
+  ops.forEach(o => { levels = lv; lv = stackFold(T, o.moved); });
+  levels = save;
+  hingeKF(st, ops.map(({ list, a, b, angle }) => ({ list, a, b, angle })), { kf: { duration: dur }, levels: lv });
+  ops.forEach(o => legDone.set(o.oi, o));
+}
+const LEG_CAM = cam([0.5, -1.9, 2.3], [0, 0.05, 0.05]);
+/* ---------------- STEP 12 — fold out the first pair of legs ---------------- */
+{
+  const st = step({
+    title: 'Fold out the first pair of legs',
+    instruction: 'Fold the top leg on each side out and away from the centre, along a slanted crease near its base.',
+    camera: LEG_CAM, fullLift: true,
+  });
+  foldLegPair(st, 0, 1.4);
+}
+/* ---------------- STEP 13 — the other legs ---------------- */
+{
+  const st = step({
+    title: 'Fold out the other legs',
+    instruction: 'Fold out the next leg on each side the same way, each a little further from the body and at a wider angle, until all eight legs are out.',
+    camera: LEG_CAM, fullLift: true,
+  });
+  for (let r = 1; r < 4; r++) foldLegPair(st, r, 1.1);
+}
+/* ---------------- STEP 14 — turn over, stand it on its legs ---------------- */
+{
+  const st = step({
+    title: 'Turn over and shape',
+    instruction: 'Turn the spider over. Bend each leg down a little at its crease so the body stands off the table.',
+    camera: cam([0.6, -2.0, 1.7], [0, 0.05, 0.08]), fullLift: true,
+  });
+  turnOverKF(st, { kf: { duration: 1.2 } });
+  const H = 0.09;
+  const all = S.map((_, i) => i);
+  const ops = [{ list: all, translate: [0, 0, H] }];
+  for (const o of legDone.values()) {
+    const A = S[o.a], k = norm(sub(S[o.b], A));
+    const reach = Math.max(...o.list.map(v => { const w = sub(S[v], A); return len(sub(w, mul(k, dot(w, k)))); }));
+    const deg = Math.asin(H / reach) / DEG;
+    const c0 = mul(o.list.reduce((acc, v) => add(acc, S[v]), [0, 0, 0]), 1 / o.list.length);
+    const down = rotate(c0, A, k, 5 * DEG)[2] < c0[2] ? 1 : -1;
+    ops.push({ list: o.list, a: o.a, b: o.b, angle: down * deg });
+  }
+  hingeKF(st, ops, { kf: { duration: 1.6 }, levels: levels.slice() });
+}
+
 /* ---------------- checks ---------------- */
 function exposedColors(T, lv, label) {
   const up = [], down = [];
@@ -859,7 +1020,7 @@ function exposedColors(T, lv, label) {
   const bad = [...up.filter(f => faceNormal(T, f)[2] <= 0), ...down.filter(f => faceNormal(T, f)[2] >= 0)];
   console.log(`${label}: ${up.length} faces visible from above, ${down.length} from below -> ${bad.length ? 'WRONG COLOR on faces ' + bad.join(',') : 'all colored side out'}`);
 }
-exposedColors(S, levels, 'narrowed frog base');
+
 const rest = edges.map(([a, b]) => len(sub(flat[a], flat[b])));
 let worst = 0;
 allStates.forEach((T, si) => edges.forEach(([a, b], e) => {
@@ -872,7 +1033,7 @@ console.log('final extents:', ['x', 'y', 'z'].map((n, k) => `${n} ${Math.min(...
 
 if (process.env.DUMP) fs.writeFileSync(process.env.DUMP, JSON.stringify({ faces, labels, states: allStates, stepStart: STEP_START }));
 /* ---------------- crease assignment from the folding sequence ---------------- */
-const assign = edges.map((e, i) => (edgeFaces[i].length === 1 ? 'B' : 'F'));
+const assign = edges.map((e, i) => (edgeFaces[i].length === 1 ? (inside(e) ? 'C' : 'B') : 'F'));
 {
   const sgn = (T, e) => {
     const [f1, f2] = edgeFaces[e];
@@ -883,7 +1044,7 @@ const assign = edges.map((e, i) => (edgeFaces[i].length === 1 ? 'B' : 'F'));
     if (dot(n1, n2) > Math.cos(1 * DEG)) return 0;
     return Math.sign(dot(cross(n1, n2), sub(T[b], T[a])));
   };
-  const diag = edges.findIndex(([a, b]) => (a === V.O || b === V.O) && (a === V.C_TR || b === V.C_TR));
+  const diag = edges.findIndex(([a, b]) => (a === V.O || b === V.O) && (a === V.X_TR || b === V.X_TR));
   const ref = sgn(allStates[1], diag);
   allStates.forEach(T => edges.forEach((_, e) => {
     if (assign[e] !== 'F') return;
