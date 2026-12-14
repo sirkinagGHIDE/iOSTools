@@ -12,7 +12,7 @@
    model data into ../index.html between the "BEGIN GENERATED MODEL: spider" /
    "END GENERATED MODEL: spider" markers.
 
-   Run:  node origami/authoring/spider.mjs
+   Run:  node origami/authoring/spider.mjs     (SIDES=1 also logs page moves and layers per side)
 
    Model space: sheet on the table in the XY plane, -1..1, x right, y away from the
    viewer, z up. Front (colored) side = +z face normal when flat. */
@@ -261,7 +261,8 @@ let S = flat, sigma = new Array(nF).fill(0);
 let levels = new Array(nF).fill(0);
 const steps = [], allStates = [flat];
 const STEP_START = [];
-function step(def) { const st = { ...def, keyframes: [] }; steps.push(st); STEP_START.push(allStates.length - 1); return st; }
+function sideCount() { try { return `layers at the spine: ${spineStack(-1).length} left / ${spineStack(1).length} right`; } catch (e) { return "-"; } }
+function step(def) { if (process.env.SIDES && steps.length) console.log(`end of step ${steps.length}: ${sideCount()}`); const st = { ...def, keyframes: [] }; steps.push(st); STEP_START.push(allStates.length - 1); return st; }
 function hingeKF(st, ops, opts = {}) {
   let T = S;
   const out = [];
@@ -568,6 +569,7 @@ function planMoves(goal, prefer) {
   throw new Error('planMoves: no move sequence reaches the goal');
 }
 function doMoves(st, seq, durTurn, durPage) {
+  if (process.env.SIDES) console.log(`  step ${steps.length} moves: ${seq.map(m => (m.turn ? "turn over" : "page " + m.octs.join("+"))).join(", ") || "none"}`);
   for (const m of seq) { if (m.turn) turnOverKF(st, { kf: { duration: durTurn } }); else pageTurn(st, m.octs, durPage); }
 }
 // Squash the fin on top of the right side: lift it to vertical, open it, flatten it
@@ -847,16 +849,20 @@ const plainExposed = () => {
   const R = spineStack(1)[0], L = spineStack(-1)[0];
   return !!(R && L && R.k === 'B' && L.k === 'B' && OCTANTS[R.oi][1] === OCTANTS[L.oi][1] && !narrowed.has(R.oi));
 };
+const balanced = () => spineStack(1).length === spineStack(-1).length;
 const PREF_PAGES = [{ pages: 1 }, { turn: true }, { turn: true, pages: 1 }, { pages: -1 }, { turn: true, pages: -1 }];
 
 /* ---------------- STEP 8 — show a plain face ---------------- */
 {
   const st = step({
-    title: 'Turn a flap to show a plain face',
-    instruction: 'Turn the top right layer over to the left like a page. The front is now a plain diamond with no flaps on it.',
+    title: 'Turn a flap on each side to show plain faces',
+    instruction: 'Turn the top right layer over to the left like a page. Turn the model over and do the same on the back. Front and back are now plain diamonds, with two layers on each side.',
     camera: cam([0.45, -1.5, 1.8], [0, -0.12, 0.1]), fullLift: true,
   });
   doMoves(st, planMoves(plainExposed, PREF_PAGES), 1.0, 1.0);
+  turnOverKF(st, { kf: { duration: 1.0 } });
+  doMoves(st, planMoves(() => plainExposed() && balanced(), [{ pages: 1 }, { pages: -1 }]), 1.0, 1.0);
+  if (!balanced()) throw new Error('step 8: the layers are not balanced');
 }
 /* ---------------- STEP 9 — narrow the lower point ---------------- */
 {
@@ -871,7 +877,7 @@ const PREF_PAGES = [{ pages: 1 }, { turn: true }, { turn: true, pages: 1 }, { pa
 {
   const st = step({
     title: 'Narrow the other three sides',
-    instruction: 'Turn over and narrow that side the same way. Turn a layer over like a page until the next plain face shows, narrow it, and repeat until all four sides are narrow.',
+    instruction: 'Turn over and narrow the back the same way. Then turn one layer over like a page to find the next plain face and narrow it; turn over and do the same on the back, so all four sides are narrow.',
     camera: cam([0.45, -1.5, 1.8], [0, -0.12, 0.1]), fullLift: true,
   });
   const PREF = [{ turn: true }, { pages: 1 }, { turn: true, pages: 1 }, { pages: -1 }, { turn: true, pages: -1 }];
@@ -879,6 +885,7 @@ const PREF_PAGES = [{ pages: 1 }, { turn: true }, { turn: true, pages: 1 }, { pa
     doMoves(st, planMoves(plainExposed, PREF), 1.0, 0.9);
     narrowPair(st, 1.1);
   }
+  if (!balanced()) throw new Error('step 10: the layers are not balanced');
 }
 
 /* ---------------- STEP 11 — cut the long points, turn the model around ---------------- */
