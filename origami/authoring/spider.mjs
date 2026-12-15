@@ -948,10 +948,15 @@ const PREF_PAGES = [{ pages: 1 }, { turn: true }, { turn: true, pages: 1 }, { pa
 // After the turn the legs point +y from the hips (y = 0) to the tips (the corners).
 // Each leg is one octant's half of a long point: fold its end out to the side over a
 // crease from the centre line, so it leaves at `theta` degrees from +y. Legs fold top
-// layer first, each crease further out than the last, so no folded leg covers the next.
+// layer first, each crease starting further out than the last, so no folded leg covers the next.
 const LEG_THETA = [140, 106, 74, 42];
 const legDone = new Map();               // oi -> { list, a, b } (moved vertices, crease ends)
-const legNext = { 1: 0.03, '-1': 0.03 };
+// First crease start on the centre line, spacing between crease starts, and the least
+// distance from a crease to the leg's existing vertices (tiny faces bend in interpolation).
+// The last pair starts further out: after the turnover it lies under pair 3, and bending
+// down at a crease beyond pair 3's would let pair 3 dip through it where they overlap.
+const LEG_START = 0.015, LEG_GAP = [0.015, 0.015, 0.037], LEG_CLEAR = 0.008;
+const legNext = { 1: LEG_START, '-1': LEG_START };
 const legYIn = {};
 function topLeg(side) {
   const q = [side * 0.02, 0.06];
@@ -974,8 +979,8 @@ function legOp(oi, side, theta) {
   const fresh = !EXTRA.some(c => c.name === 'leg' + oi);
   if (fresh) for (let k = 0; k < 60; k++) {
     const A0 = [0, yIn];
-    if (pts.every(p => Math.abs(cross2(D, sub2(p, A0))) > 0.025)) break;
-    yIn += 0.004;
+    if (pts.every(p => Math.abs(cross2(D, sub2(p, A0))) > LEG_CLEAR)) break;
+    yIn += 0.002;
   }
   if (!fresh) yIn = EXTRA.find(c => c.name === 'leg' + oi).yIn;
   const A = [0, yIn, 0];
@@ -997,20 +1002,23 @@ function legOp(oi, side, theta) {
   for (const g of allFaces()) if (!moved.includes(g) && moved.some(m => overlap(S, g, m) && levels[g] > levels[m]))
     throw new Error(`leg ${oi}: face ${g} (${faceOct[g]} ${PART[g]}) lies on top of the leg`);
   const ys = crease.map(v => S[v][1]);
-  legNext[side] = Math.max(...ys) + 0.02;
+  // The next crease (steeper) only has to start past this one on the centre line: from
+  // there the two lines fan apart, so the next leg's moving part stays clear of this one.
+  legNext[side] = Math.min(...ys) + (LEG_GAP[Math.floor(legDone.size / 2)] ?? 0);
   const ends = crease.slice().sort((u, w) => dot(S[u], D) - dot(S[w], D));
   const a = ends[0], b = ends.at(-1);
   return { oi, list, moved, a, b, angle: valleyAngle(S, list, S[a], S[b], 180) };
 }
+// One leg, then its partner on the other side (both come off the same corner of the
+// cut, so folding them together would pass one through the other while they stand up).
 function foldLegPair(st, rank, dur) {
-  const ops = [1, -1].map(side => legOp(topLeg(side), side, LEG_THETA[rank]));
-  let T = S; ops.forEach(o => { T = applyHinge(T, o.list, T[o.a], T[o.b], o.angle * DEG); });
-  T = flatten(T);
-  const save = levels; let lv = levels;
-  ops.forEach(o => { levels = lv; lv = stackFold(T, o.moved); });
-  levels = save;
-  hingeKF(st, ops.map(({ list, a, b, angle }) => ({ list, a, b, angle })), { kf: { duration: dur }, levels: lv });
-  ops.forEach(o => legDone.set(o.oi, o));
+  for (const side of [1, -1]) {
+    const o = legOp(topLeg(side), side, LEG_THETA[rank]);
+    const T = flatten(applyHinge(S, o.list, S[o.a], S[o.b], o.angle * DEG));
+    hingeKF(st, [{ list: o.list, a: o.a, b: o.b, angle: o.angle }], { kf: { duration: dur / 2 }, levels: stackFold(T, o.moved) });
+    legDone.set(o.oi, o);
+    if (process.env.LEGS) console.log(`pair ${rank + 1} leg ${o.oi}: crease starts ${legYIn[o.oi].toFixed(3)} along the body`);
+  }
 }
 const LEG_CAM = cam([0.5, -1.9, 2.3], [0, 0.05, 0.05]);
 /* ---------------- STEP 12 — fold out the first pair of legs ---------------- */
