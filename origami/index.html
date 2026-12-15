@@ -972,7 +972,8 @@ class PaperView {
   // piece is tilted, that leaves a crack showing the background. Bridge each such crack
   // with a strip from one face's copy of the crease to the other's, shaded like the paper.
   // (Faces with the same normal on the same side of their crease are folded flat onto
-  // each other, i.e. separate layers: no strip.)
+  // each other, i.e. separate layers: no strip.) A folded crease drawn apart gets the
+  // same strip: the paper wrapping round the layers inside the fold.
   bridgeSeams(P) {
     const M = this.M, N = this.faceN, O = this.faceOff, pos = this.sPos, nrm = this.sNrm;
     const A = _seamA, B = _seamB, d = _seamD, ca = _seamCa, cb = _seamCb, n = _seamN, q = _seamQ;
@@ -981,12 +982,24 @@ class PaperView {
       const fl = M.edgeFaces[e];
       if (fl.length !== 2) continue;
       const f = fl[0], g = fl[1];
-      if (N[f].dot(N[g]) < 0.9962 || O[f].distanceToSquared(O[g]) < 1e-12) continue;   // folded, or no crack
+      if (O[f].distanceToSquared(O[g]) < 1e-12) continue;                                // no crack
       vget(P, M.edges[e][0], A); vget(P, M.edges[e][1], B); d.subVectors(B, A).normalize();
       faceCentroid(M, P, f, ca).sub(A); ca.addScaledVector(d, -ca.dot(d));
       faceCentroid(M, P, g, cb).sub(A); cb.addScaledVector(d, -cb.dot(d));
-      if (ca.dot(cb) >= 0) continue;                                                     // stacked layers
-      n.addVectors(N[f], N[g]).normalize();
+      if (N[f].dot(N[g]) >= 0.9962) {
+        if (ca.dot(cb) >= 0) continue;                                                   // stacked layers
+        n.addVectors(N[f], N[g]).normalize();
+      } else {
+        // A folded crease whose two faces are drawn apart (layers inside the fold, or the
+        // faces at different heights): the paper wraps round the fold edge there. The
+        // strip faces out of the fold, showing the side of the paper that is outside.
+        ca.normalize(); cb.normalize();
+        n.addVectors(ca, cb).negate();
+        if (n.lengthSq() < 1e-12) continue;
+        n.normalize();
+        q.subVectors(O[g], O[f]);
+        if (q.dot(N[f]) > 0) n.negate();       // f's front faces g: its back is outside
+      }
       // quad A+Of, B+Of, B+Og, A+Og, wound so its front faces +n
       q.crossVectors(d, _seamCb.subVectors(O[g], O[f]));   // (P1-P0) x (P2-P0) is along d x (Og-Of)
       const flip = q.dot(n) > 0;                            // true: P0,P1,P2 already faces +n
