@@ -260,16 +260,45 @@ function overlap(T, f, g) {
 // a flat state to that (same order between every pair of overlapping faces, each face one
 // above the highest face it overlaps from above), so a stack is as thick as its layer
 // count wherever you look, and the two halves of the model do not get unrelated heights.
+// Pieces of one sheet lying flat and joined (an unfolded crease between them, same level)
+// stay at one height: the whole piece rests on the highest layer under any part of it.
 function compactLevels(T, lv) {
   if (!allFaces().every(f => Math.abs(Math.abs(faceNormal(T, f)[2]) - 1) < 1e-9)) return lv;
-  const under = allFaces().map(() => []);
+  const root = allFaces();
+  const find = f => (root[f] === f ? f : (root[f] = find(root[f])));
+  edges.forEach((_, e) => {
+    const fl = edgeFaces[e];
+    if (fl.length !== 2) return;
+    const [f, g] = fl;
+    if (Math.abs(lv[f] - lv[g]) < 1e-9 && faceNormal(T, f)[2] * faceNormal(T, g)[2] > 0) root[find(f)] = find(g);
+  });
+  const grp = allFaces().map(find);
+  const under = allFaces().map(() => new Set());
   for (let f = 0; f < nF; f++) for (let g = f + 1; g < nF; g++) {
     if (Math.abs(lv[f] - lv[g]) < 1e-9 || !overlap(T, f, g)) continue;
-    if (lv[f] > lv[g]) under[f].push(g); else under[g].push(f);
+    if (lv[f] > lv[g]) under[grp[f]].add(grp[g]); else under[grp[g]].add(grp[f]);
   }
-  const out = new Array(nF).fill(0);
-  for (const f of allFaces().sort((a, b) => lv[a] - lv[b])) out[f] = under[f].reduce((m, g) => Math.max(m, out[g] + 1), 0);
-  return out;
+  // Longest chain from the table, per piece (a cycle means the grouping does not fit: fall
+  // back to single faces).
+  const memo = new Map(), busy = new Set();
+  const height = r => {
+    if (memo.has(r)) return memo.get(r);
+    if (busy.has(r)) throw new Error('cycle');
+    busy.add(r);
+    let h = 0; for (const u of under[r]) h = Math.max(h, height(u) + 1);
+    busy.delete(r); memo.set(r, h); return h;
+  };
+  try { return allFaces().map(f => height(grp[f])); } catch (e) {
+    if (e.message !== 'cycle') throw e;
+    const u1 = allFaces().map(() => []);
+    for (let f = 0; f < nF; f++) for (let g = f + 1; g < nF; g++) {
+      if (Math.abs(lv[f] - lv[g]) < 1e-9 || !overlap(T, f, g)) continue;
+      if (lv[f] > lv[g]) u1[f].push(g); else u1[g].push(f);
+    }
+    const out = new Array(nF).fill(0);
+    for (const f of allFaces().sort((a, b) => lv[a] - lv[b])) out[f] = u1[f].reduce((m, g) => Math.max(m, out[g] + 1), 0);
+    return out;
+  }
 }
 // Levels a moving set of faces flies at, clear above the whole stack: their own order
 // before the turn (from lvA) and after it (from lvB), lifted over the highest level.
@@ -330,9 +359,11 @@ function turnOverKF(st, opts = {}) {
   // Mirrors the engine's turnOver: 180 deg about the bbox centre line, levels inverted.
   const xs = S.map(p => p[0]), cx = (Math.min(...xs) + Math.max(...xs)) / 2;
   const T = S.map(p => [2 * cx - p[0], p[1], -p[2] || 0]);
-  st.keyframes.push({ turnOver: 'horizontal', ...opts.kf });
   const llo = Math.min(...levels), lhi = Math.max(...levels);
-  levels = levels.map(l => llo + lhi - l);
+  // Inverted, then settled again from the table up: a piece that was low only because
+  // little lay under it must not end up floating near the top after the turn.
+  levels = compactLevels(T, levels.map(l => llo + lhi - l));
+  st.keyframes.push({ turnOver: 'horizontal', ...opts.kf, layers: levels.map(round) });
   sigma = sigmaFromLevels(T, levels);
   S = T; allStates.push(S);
   // keep the spine (centre line through O) at x = 0
@@ -1039,6 +1070,11 @@ const LEG_CAM = cam([0.5, -1.9, 2.3], [0, 0.05, 0.05]);
   });
   for (let r = 1; r < 4; r++) foldLegPair(st, r, 1.1);
 }
+// The crease for the tail tuck (step 15), made while the model is still flat: straight
+// across the abdomen, BUTT_CUT from its point.
+const BUTT_CUT = 0.2;
+const BUTT_Y = S[V.O][1] + BUTT_CUT;
+requireCut('butt', faceOct[allFaces().find(f => faces[f].includes(V.O))], [0, BUTT_Y, 0], [1, 0, 0]);
 /* ---------------- STEP 14 — turn over, stand it on its legs ---------------- */
 {
   const st = step({
@@ -1059,6 +1095,40 @@ const LEG_CAM = cam([0.5, -1.9, 2.3], [0, 0.05, 0.05]);
     ops.push({ list: o.list, a: o.a, b: o.b, angle: down * deg });
   }
   hingeKF(st, ops, { kf: { duration: 1.6 }, levels: levels.slice() });
+}
+
+/* ---------------- STEP 15 — tuck the tail under ---------------- */
+{
+  const st = step({
+    title: 'Tuck the tail under',
+    instruction: 'Pick the spider up. Fold the pointed end of the body down and under, flat against the underside, so the back of the spider is blunt. Set it back on its legs.',
+    camera: cam([0.9, -1.9, 1.2], [0, -0.3, 0.08]), fullLift: true,
+  });
+  const crease = labels.map((l, v) => (l.startsWith('butt_') ? v : -1)).filter(v => v >= 0);
+  // In the standing pose the abdomen is still flat, so the tip is everything past the crease.
+  const along = v => S[v][1] - S[crease[0]][1];
+  const list = S.map((_, v) => v).filter(v => !crease.includes(v) && along(v) < -1e-7);
+  if (list.length !== 1 || list[0] !== V.O) throw new Error('tail tuck: expected only the point past the crease, got ' + list.map(v => labels[v]));
+  const tip = allFaces().filter(f => faces[f].includes(V.O));
+  const xs = crease.map(v => S[v][0]);
+  const a = crease[xs.indexOf(Math.min(...xs))], b = crease[xs.indexOf(Math.max(...xs))];
+  const k = norm(sub(S[b], S[a]));
+  const down = rotate(S[V.O], S[a], k, 90 * DEG)[2] < S[V.O][2] ? 1 : -1;
+  // Under the body: the tip's lowest layer ends up just below everything it now lies under,
+  // the rest below it in reverse order (the fold turns the tip's stack upside down).
+  const T = applyHinge(S, list, S[a], S[b], down * 180 * DEG);
+  const tipSet = new Set(tip);
+  let base = Infinity;
+  for (const f of allFaces()) if (!tipSet.has(f) && tip.some(m => overlap(T, f, m))) base = Math.min(base, levels[f]);
+  const minM = Math.min(...tip.map(f => levels[f]));
+  const lv = levels.slice();
+  for (const f of tip) lv[f] = base - 1 - (levels[f] - minM);
+  // The point is longer than the body stands off the table: pick the spider up first, so
+  // the point swings clear of the table, and set it back down after.
+  const all = S.map((_, i) => i), UP = 0.16;
+  hingeKF(st, [{ list: all, translate: [0, 0, UP] }], { kf: { duration: 0.6 }, levels: levels.slice() });
+  hingeKF(st, [{ list, a, b, angle: down * 180 }], { kf: { duration: 1.6, rigid: true }, levels: lv });
+  hingeKF(st, [{ list: all, translate: [0, 0, -UP] }], { kf: { duration: 0.6 }, levels: levels.slice() });
 }
 
 /* ---------------- checks ---------------- */
@@ -1096,7 +1166,10 @@ const assign = edges.map((e, i) => (edgeFaces[i].length === 1 ? (inside(e) ? 'C'
     if (dot(n1, n2) > Math.cos(1 * DEG)) return 0;
     return Math.sign(dot(cross(n1, n2), sub(T[b], T[a])));
   };
-  const diag = edges.findIndex(([a, b]) => (a === V.O || b === V.O) && (a === V.X_TR || b === V.X_TR));
+  // The piece of the diagonal O-X_TR at O (later creases may split it).
+  const onOX = v => Math.abs(coords[v][0] * coords[V.X_TR][1] - coords[v][1] * coords[V.X_TR][0]) < 1e-9 && coords[v][0] * coords[V.X_TR][0] + coords[v][1] * coords[V.X_TR][1] > 0;
+  const diag = edges.findIndex(([a, b]) => (a === V.O && onOX(b)) || (b === V.O && onOX(a)));
+  if (diag < 0) throw new Error('no diagonal edge at O');
   const ref = sgn(allStates[1], diag);
   allStates.forEach(T => edges.forEach((_, e) => {
     if (assign[e] !== 'F') return;
@@ -1113,7 +1186,7 @@ for (let pass = 1; ; pass++) {
   try { RUN = run(); break; } catch (e) {
     if (!(e instanceof Restart)) throw e;
     console.log(`pass ${pass}: added crease "${e.message}", recomputing`);
-    if (pass > 10) throw new Error('too many passes');
+    if (pass > 20) throw new Error('too many passes');
   }
 }
 const { coords, labels, faces, edges, assign, steps, nV, nF } = RUN;
