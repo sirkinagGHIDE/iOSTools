@@ -18,10 +18,13 @@
    viewer, z up. Front (colored) side = +z face normal when flat. */
 
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+// HiGHS (LP solver, authoring only: cd origami/authoring && npm install) for the corner levels.
+const highs = await createRequire(path.join(HERE, 'package.json'))('highs')();
 const HTML = path.join(HERE, '..', 'index.html');
 const R2 = Math.SQRT2, DEG = Math.PI / 180;
 
@@ -92,7 +95,13 @@ const octLabel = (oi, name) => {
    with the refined pattern (a restart). */
 const EXTRA = [];
 class Restart extends Error {}
+// Corner levels (settleCorners): from this step on (1-based; the legs), max tilt of a face
+// and of the bending strip at a leg crease, one level in model units (the layerGap below),
+// and the weight that lets everything settle down once the creases are closed.
+const SETTLE_FROM = 12, MAX_TILT = 5, RAMP_TILT = 60, LAYER = 0.00133, GRAVITY = 0.01;
 function run() {
+const SETTLE = [];          // keyframes whose end state gets corner levels (see settleCorners)
+const RAMP_FACES = new Set(), SPLITS = [], RAMP_PIECE = new Map();
 let labels = [], coords = [];
 const faceOct = [];
 let faces = [];
@@ -344,6 +353,7 @@ function hingeKF(st, ops, opts = {}) {
   if (opts.levels) { kf.layers = opts.levels.map(round); levels = opts.levels.slice(); sigma = sigmaFromLevels(T, levels); }
   st.keyframes.push(kf);
   S = T; allStates.push(S);
+  record(kf);
   return kf;
 }
 function positionsKF(st, T, opts = {}) {
@@ -353,8 +363,12 @@ function positionsKF(st, T, opts = {}) {
   if (opts.sigma) { kf.sigma = opts.sigma(T).map(round); sigma = kf.sigma; }
   st.keyframes.push(kf);
   S = T; allStates.push(S);
+  record(kf);
   return kf;
 }
+// From SETTLE_FROM on, each keyframe's end state (positions and levels) is kept for the
+// corner levels, worked out once the crease pattern is final.
+function record(kf) { if (steps.length >= SETTLE_FROM) SETTLE.push({ kf, T: S, levels: levels.slice() }); }
 function turnOverKF(st, opts = {}) {
   // Mirrors the engine's turnOver: 180 deg about the bbox centre line, levels inverted.
   const xs = S.map(p => p[0]), cx = (Math.min(...xs) + Math.max(...xs)) / 2;
@@ -363,9 +377,11 @@ function turnOverKF(st, opts = {}) {
   // Inverted, then settled again from the table up: a piece that was low only because
   // little lay under it must not end up floating near the top after the turn.
   levels = compactLevels(T, levels.map(l => llo + lhi - l));
-  st.keyframes.push({ turnOver: 'horizontal', ...opts.kf, layers: levels.map(round) });
+  const kf = { turnOver: 'horizontal', ...opts.kf, layers: levels.map(round) };
+  st.keyframes.push(kf);
   sigma = sigmaFromLevels(T, levels);
   S = T; allStates.push(S);
+  record(kf);
   // keep the spine (centre line through O) at x = 0
   const dx = -S[V.O][0];
   if (Math.abs(dx) > 1e-9 && !opts.noRecentre) hingeKF(st, [{ list: S.map((_, i) => i), translate: [dx, 0, 0] }], { kf: { duration: 0.35 } });
@@ -987,6 +1003,30 @@ const legDone = new Map();               // oi -> { list, a, b } (moved vertices
 // The last pair starts further out: after the turnover it lies under pair 3, and bending
 // down at a crease beyond pair 3's would let pair 3 dip through it where they overlap.
 const LEG_START = 0.015, LEG_GAP = [0.015, 0.015, 0.037], LEG_CLEAR = 0.008;
+// Width of the strip next to each leg crease that may bend steeply (see settleCorners).
+const RAMP = 0.03;
+// The strip of a leg next to its crease that may bend up steeply (see settleCorners): a
+// line RAMP out from the crease, parallel to it, splits each leg face it crosses, for
+// drawing only (renderSplits: the crease pattern and the fold geometry are untouched).
+// Faces wholly inside the strip are ramp faces; a split face's piece on the crease side is
+// a ramp piece.
+function rampSplit(moved, A, D) {
+  const sd = Math.sign(cross2(D, sub2(S[moved.map(f => faces[f]).flat().find(v => Math.abs(cross2(D, sub2(S[v], A))) > 1e-6)], A)));
+  for (let r = RAMP; ; r += 0.001) {
+    const dist = v => cross2(D, sub2(S[v], A)) * sd - r;        // < 0: on the crease side
+    if (moved.some(f => faces[f].some(v => Math.abs(dist(v)) < 1e-6))) continue;
+    for (const f of moved) {
+      const fv = faces[f], ds = fv.map(dist);
+      if (ds.every(x => x < 0)) { RAMP_FACES.add(f); continue; }
+      if (ds.every(x => x > 0)) continue;
+      const cut = [];
+      for (let i = 0; i < fv.length; i++) { const j = (i + 1) % fv.length; if ((ds[i] < 0) !== (ds[j] < 0)) cut.push(i, Math.round(ds[i] / (ds[i] - ds[j]) * 1e7) / 1e7); }
+      SPLITS.push([f, ...cut]);
+      RAMP_PIECE.set(f, ds[(cut[0] + 1) % fv.length] < 0 ? 0 : 1);   // piece 0 runs from the first cut's far end
+    }
+    return;
+  }
+}
 const legNext = { 1: LEG_START, '-1': LEG_START };
 const legYIn = {};
 function topLeg(side) {
@@ -1030,6 +1070,7 @@ function legOp(oi, side, theta) {
   const list = vertsOf(moved).filter(v => !on(S[v]));
   const keepV = new Set(vertsOf(allFaces().filter(f => !moved.includes(f))));
   for (const v of list) if (keepV.has(v)) throw new Error(`leg ${oi}: the leg is attached beyond its crease (vertex ${labels[v]})`);
+  rampSplit(moved, A, D);
   for (const g of allFaces()) if (!moved.includes(g) && moved.some(m => overlap(S, g, m) && levels[g] > levels[m]))
     throw new Error(`leg ${oi}: face ${g} (${faceOct[g]} ${PART[g]}) lies on top of the leg`);
   const ys = crease.map(v => S[v][1]);
@@ -1178,8 +1219,172 @@ const assign = edges.map((e, i) => (edgeFaces[i].length === 1 ? (inside(e) ? 'C'
   }));
 }
 
-return { coords, labels, faces, edges, assign, steps, nV, nF };
+settleCorners(SETTLE, faces, edges, edgeFaces, RAMP_FACES, faceNormal, renderPieces(faces, SPLITS), RAMP_PIECE);
+return { coords, labels, faces, edges, assign, steps, nV, nF, SPLITS };
 } // run
+
+/* ---------------- corner levels ----------------
+   The engine draws each face at one level (one layer gap per level). A face that lies over
+   a thick stack at one end and over little at the other is then drawn high all along, and
+   a crease joining it to a face low in the stack gapes: a leg folded out over the legs
+   before it hung a whole stack's thickness above its own base. Real paper tilts and bends
+   instead and rests on what is under it. So each face corner gets its own level (the
+   engine draws a face's corners at their levels: the face tilts a little):
+   - any two overlapping faces stay at least one level apart at every point where they
+     overlap (levels are linear over each triangle, so checking the corners of each
+     overlap of two triangles is enough), in their given order;
+   - a face tilts at most MAX_TILT (true scale: one level is one paper thickness), the
+     strip next to a leg crease (RAMP) up to RAMP_TILT: the paper bends up there;
+   - within that: the two sides of every crease are as close as the layers really between
+     them allow (sum of the gaps), and then everything as low as it can rest.
+   Solved as a linear program for each flat keyframe state from SETTLE_FROM on; a state
+   that is not flat keeps the corner levels of the one before (a face turned over takes
+   them negated: they turn with it). Written to the keyframes as kf.corners. */
+// The pieces each face is drawn in (as the engine builds them from renderSplits): corner
+// lists per face (its vertices, then the two ends of its split, if any, as extra points on
+// its edges) and polygons as indices into that list.
+function renderPieces(faces, splits) {
+  const split = new Map(splits.map(([f, i, t, j, u]) => [f, { i, t, j, u }]));
+  return faces.map((fv, f) => {
+    const n = fv.length, sp = split.get(f);
+    if (!sp) return { extra: [], polys: [fv.map((_, k) => k)] };
+    const a = [n], b = [n + 1];
+    for (let k = (sp.i + 1) % n; ; k = (k + 1) % n) { a.push(k); if (k === sp.j) break; }
+    a.push(n + 1);
+    for (let k = (sp.j + 1) % n; ; k = (k + 1) % n) { b.push(k); if (k === sp.i) break; }
+    b.push(n);
+    return { extra: [[sp.i, sp.t], [sp.j, sp.u]], polys: [a, b] };
+  });
+}
+function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pieces, rampPiece) {
+  const nF = faces.length;
+  const off = []; let nC = 0;
+  faces.forEach((fv, f) => { off.push(nC); nC += fv.length + pieces[f].extra.length; });
+  const at = (f, v) => off[f] + faces[f].indexOf(v);
+  // A face's level at parameter u along edge e (from edges[e][0]), from its corners there.
+  const edgeExpr = (f, e, u) => {
+    const fv = faces[f], [a, b] = edges[e], pts = [[0, at(f, a)], [1, at(f, b)]];
+    pieces[f].extra.forEach(([i, t], k) => {
+      const p = fv[i], q = fv[(i + 1) % fv.length];
+      if (p === a && q === b) pts.push([t, off[f] + fv.length + k]); else if (p === b && q === a) pts.push([1 - t, off[f] + fv.length + k]);
+    });
+    pts.sort((x, y) => x[0] - y[0]);
+    for (let k = 0; k < pts.length - 1; k++) if (u <= pts[k + 1][0] + 1e-9) {
+      const w = (u - pts[k][0]) / (pts[k + 1][0] - pts[k][0]);
+      return [[pts[k][1], 1 - w], [pts[k + 1][1], w]];
+    }
+  };
+  // Pairs of level expressions to bring together: the two faces of each crease, at its
+  // ends and wherever either face is split along it.
+  const ties = [];
+  edges.forEach((ed, e) => {
+    const fl = edgeFaces[e]; if (fl.length !== 2) return;
+    const us = new Set([0, 1]);
+    for (const f of fl) pieces[f].extra.forEach(([i, t]) => {
+      const fv = faces[f], p = fv[i], q = fv[(i + 1) % fv.length];
+      if (p === ed[0] && q === ed[1]) us.add(t); else if (p === ed[1] && q === ed[0]) us.add(1 - t);
+    });
+    for (const u of us) ties.push([edgeExpr(fl[0], e, u), edgeExpr(fl[1], e, u)]);
+  });
+  const kT = Math.tan(MAX_TILT * DEG) / LAYER, kR = Math.tan(RAMP_TILT * DEG) / LAYER;
+  const ends = f => [off[f], off[f] + faces[f].length + pieces[f].extra.length];
+  let prev = new Float64Array(nC), prevT = null;
+  for (const rec of recs) {
+    const T = rec.T, n = allIdx(nF).map(f => faceNormal(T, f)[2]);
+    // Each face keeps the offsets it had, mirrored if it turned over. When the whole model
+    // lies flat they are all solved again; otherwise only flat faces that turned over (the
+    // tail tucked under in step 15) are, around the others held where they are, so faces
+    // that did not move do not shift while those that bend (the legs) stand in the air.
+    let d = prev.slice();
+    const flip = allIdx(nF).map(f => !!prevT && faceNormal(prevT, f)[2] * n[f] < 0);
+    flip.forEach((x, f) => { if (x) { const [c0, c1] = ends(f); for (let c = c0; c < c1; c++) d[c] = -d[c]; } });
+    const flat = n.map(z => Math.abs(Math.abs(z) - 1) < 1e-9), all = flat.every(x => x);
+    const free = flat.map((x, f) => x && (all || flip[f]));
+    if (free.some(x => x)) d = solveCorners(T, rec.levels, flat, free, d, all);
+    const out = [];
+    faces.forEach((fv, f) => {
+      const [c0, c1] = ends(f), c = [];
+      for (let q = c0; q < c1; q++) c.push(Math.round(d[q] * 100) / 100 || 0);
+      if (c.some(x => x !== 0)) out.push([f, ...c]);
+    });
+    rec.kf.corners = out;
+    prev = d; prevT = T;
+  }
+  function solveCorners(T, L, flat, free, keep, all) {
+    const pos = [];   // 2D position of each corner
+    faces.forEach((fv, f) => {
+      fv.forEach(v => pos.push([T[v][0], T[v][1]]));
+      pieces[f].extra.forEach(([i, t]) => { const p = T[fv[i]], q = T[fv[(i + 1) % fv.length]]; pos.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); });
+    });
+    const tri = [];
+    faces.forEach((fv, f) => pieces[f].polys.forEach(pg => { for (let j = 1; j < pg.length - 1; j++) {
+      let cs = [off[f] + pg[0], off[f] + pg[j], off[f] + pg[j + 1]], p = cs.map(c => pos[c]);
+      if (cross2(sub2(p[1], p[0]), sub2(p[2], p[0])) < 0) { p = [p[0], p[2], p[1]]; cs = [cs[0], cs[2], cs[1]]; }
+      const xs = p.map(q => q[0]), ys = p.map(q => q[1]);
+      tri.push({ f, p, cs, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+    } }));
+    const bary = (t, q) => {
+      const [A, B, C] = t.p, den = cross2(sub2(B, A), sub2(C, A));
+      const wb = cross2(sub2(q, A), sub2(C, A)) / den, wc = cross2(sub2(B, A), sub2(q, A)) / den;
+      return [1 - wb - wc, wb, wc];
+    };
+    const clip = (poly, a, b) => {
+      const out = [], sd = q => cross2(sub2(b, a), sub2(q, a));
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], q = poly[(i + 1) % poly.length], sp = sd(p), sq = sd(q);
+        if (sp >= 0) out.push(p);
+        if ((sp >= 0) !== (sq >= 0)) { const t = sp / (sp - sq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+      }
+      return out;
+    };
+    const lp = ['Minimize', ' obj: ' + ties.map((_, k) => `t${k}`).join(' + ') + ' + ' + allIdx(nC).map(c => `${GRAVITY} h${c}`).join(' + '), 'Subject To'];
+    const term = (w, c) => `${w >= 0 ? '+' : '-'} ${Math.abs(w).toFixed(9)} h${c}`;
+    let r = 0;
+    for (let i = 0; i < tri.length; i++) for (let j = i + 1; j < tri.length; j++) {
+      const A = tri[i], B = tri[j];
+      if (A.f === B.f || L[A.f] === L[B.f] || !flat[A.f] || !flat[B.f] || !free[A.f] && !free[B.f]) continue;
+      if (A.x0 >= B.x1 || B.x0 >= A.x1 || A.y0 >= B.y1 || B.y0 >= A.y1) continue;
+      let poly = A.p;
+      for (let k = 0; k < 3 && poly.length; k++) poly = clip(poly, B.p[k], B.p[(k + 1) % 3]);
+      if (poly.length < 3) continue;
+      let ar = 0; for (let k = 0; k < poly.length; k++) ar += cross2(poly[k], poly[(k + 1) % poly.length]);
+      if (Math.abs(ar) / 2 < 1e-9) continue;
+      const [U, D] = L[A.f] > L[B.f] ? [A, B] : [B, A];
+      for (const q of poly) {
+        const wu = bary(U, q), wd = bary(D, q), t = [];
+        for (let k = 0; k < 3; k++) { if (Math.abs(wu[k]) > 1e-9) t.push(term(wu[k], U.cs[k])); if (Math.abs(wd[k]) > 1e-9) t.push(term(-wd[k], D.cs[k])); }
+        lp.push(` r${r++}: ${t.join(' ')} >= 1`);
+      }
+    }
+    const ex = (E, sg) => E.filter(([, w]) => Math.abs(w) > 1e-12).map(([c, w]) => term(sg * w, c)).join(' ');
+    ties.forEach(([E, F], k) => { lp.push(` ta${k}: t${k} ${ex(E, -1)} ${ex(F, 1)} >= 0`, ` tb${k}: t${k} ${ex(E, 1)} ${ex(F, -1)} >= 0`); });
+    let s = 0;
+    faces.forEach((fv, f) => free[f] && pieces[f].polys.forEach((pg, k) => {
+      const K = rampFaces.has(f) || rampPiece.get(f) === k ? kR : kT;
+      for (let i = 0; i < pg.length; i++) for (let j = i + 1; j < pg.length; j++) {
+        const a = off[f] + pg[i], b = off[f] + pg[j];
+        const m = (K * Math.hypot(pos[a][0] - pos[b][0], pos[a][1] - pos[b][1])).toFixed(6);
+        lp.push(` sa${s}: h${a} - h${b} <= ${m}`, ` sb${s++}: h${b} - h${a} <= ${m}`);
+      }
+    }));
+    const floor = Math.min(...L) - (all ? 0 : 50);
+    const bounds = [];
+    faces.forEach((fv, f) => { const [c0, c1] = ends(f); for (let c = c0; c < c1; c++) bounds.push(free[f] ? ` h${c} >= ${floor}` : ` h${c} = ${L[f] + keep[c]}`); });
+    lp.push('Bounds', ...bounds, 'End');
+    const res = highs.solve(lp.join('\n'));
+    if (res.Status !== 'Optimal') throw new Error('corner levels: ' + res.Status);
+    const h = allIdx(nC).map(c => res.Columns['h' + c].Primal);
+    const d = new Float64Array(nC);
+    faces.forEach((fv, f) => { const [c0, c1] = ends(f); for (let c = c0; c < c1; c++) d[c] = h[c] - L[f]; });
+    if (process.env.CORNERS) {
+      const val = E => E.reduce((acc, [c, w]) => acc + w * h[c], 0);
+      let worst = 0; ties.forEach(([E, F]) => { worst = Math.max(worst, Math.abs(val(E) - val(F))); });
+      console.log(`corner levels: ${r} overlap rows, widest crease ${worst.toFixed(1)} levels, top ${Math.max(...h).toFixed(1)} (faces ${Math.max(...L)})`);
+    }
+    return d;
+  }
+}
+function allIdx(n) { return Array.from({ length: n }, (_, i) => i); }
 
 let RUN;
 for (let pass = 1; ; pass++) {
@@ -1189,13 +1394,13 @@ for (let pass = 1; ; pass++) {
     if (pass > 20) throw new Error('too many passes');
   }
 }
-const { coords, labels, faces, edges, assign, steps, nV, nF } = RUN;
+const { coords, labels, faces, edges, assign, steps, nV, nF, SPLITS } = RUN;
 /* ---------------- emit ---------------- */
 const model = {
   name: 'Spider',
   // True to scale: 0.1 mm paper on a 15 cm sheet (the sheet is 2 units wide), so the
   // 32 layers of the narrowed frog base draw 3.2 mm thick, as the folded paper is.
-  layerGap: 0.00133,
+  layerGap: LAYER,
   liftEase: true,
   steepSigma: 0.15,  // the same separation as the default (0.05 x 0.004) for flaps on edge
   creasePattern: {
@@ -1208,6 +1413,7 @@ const model = {
     edges_vertices: edges,
     edges_assignment: assign,
   },
+  renderSplits: SPLITS,
   steps: steps.map(({ result, ...s }) => s),
 };
 const json = JSON.stringify(model);

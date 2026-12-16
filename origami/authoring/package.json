@@ -1,0 +1,9 @@
+{
+  "name": "origami-authoring",
+  "private": true,
+  "description": "Authoring scripts for the origami models (write the model data into ../index.html).",
+  "type": "module",
+  "dependencies": {
+    "highs": "^1.16.0"
+  }
+}
