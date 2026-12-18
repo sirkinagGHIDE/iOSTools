@@ -834,41 +834,102 @@ const dump = () => { if (!process.env.DUMP) return;
 // The reverse folds of the two lower points all hinge from the petal hinge line, so the
 // star is square: four points of the same length from one centre.
 const ARM_Y = 1 - 1 / R2;                 // the petal hinge line (y of K and X in the bird base)
-/* ---------------- STEP 10 — inside reverse fold the lower points out to the sides ---------------- */
+// Mountain fold: the moved stack turns over and goes underneath what it overlaps.
+function stackUnder(T, moved) {
+  const ms = new Set(moved), out = levels.slice();
+  let base = Infinity;
+  faces.forEach((_, f) => { if (!ms.has(f) && moved.some(m => overlap(T, f, m))) base = Math.min(base, levels[f]); });
+  if (base === Infinity) base = Math.max(...moved.map(m => levels[m])) + 1;
+  const minM = Math.min(...moved.map(m => levels[m]));
+  moved.forEach(m => { out[m] = base - 1 - (levels[m] - minM); });
+  return out;
+}
+// Fold the front fin of a leg that sticks out sideways up about the hinge line.
+function finUpOp(C, fa, fb, T, lv) {
+  const leg = allFaces().filter(legFacesOf(C));
+  const mean = d => { const fl = leg.filter(f => OCTANTS[faceOctant[f]][0] === d); return fl.reduce((t, f) => t + levels[f], 0) / fl.length; };
+  const front = mean(fa) > mean(fb) ? fa : fb;
+  const fin = leg.filter(f => OCTANTS[faceOctant[f]][0] === front);
+  const list = vertsOf(fin).filter(v => Math.abs(S[v][1] - ARM_Y) > 1e-7);
+  const pa = [0, ARM_Y, 0], pb = [1, ARM_Y, 0];
+  const angle = valleyAngle(S, list, pa, pb, 180);
+  const T2 = applyHinge(T, list, pa, pb, angle * DEG);
+  const save = levels; levels = lv; const lv2 = stackFold(T2, fin); levels = save;
+  return { op: { list, pa, pb, angle }, T: T2, lv: lv2 };
+}
+const LEGS = [[V.C_BL, 'B', 'L', -1, 'ARML'], [V.C_TR, 'R', 'T', 1, 'ARMR']];
+
+/* ---------------- STEP 10 — fold the back flap down behind ---------------- */
+{
+  const st = step({
+    title: 'Fold the back flap down behind',
+    instruction: 'Mountain fold the back upper flap down behind the model along the horizontal crease. The model is a diamond again, with a point at the top and at the bottom.',
+    camera: cam([0, -2.4, 2.9], [0, 0.15, 0.05]),
+  });
+  const list = flood(S, V.C_TL, S[V.K_T], S[V.K_L]);
+  const ang = -valleyAngle(S, list, S[V.K_T], S[V.K_L], 180);
+  const T = applyHinge(S, list, S[V.K_T], S[V.K_L], ang * DEG);
+  hingeKF(st, [{ list, a: V.K_T, b: V.K_L, angle: ang }], { kf: { duration: 1.4 }, levels: compactLevels(stackUnder(T, facesOf(list)), T) });
+  exposedColors(S, levels, 'back flap down');
+}
+
+/* ---------------- STEP 11 — reverse fold the legs out (precrease) ---------------- */
+let precrease;
 {
   const st = step({
     title: 'Reverse fold the lower points out',
-    instruction: 'Open the layers of the left lower point, push it out to the left inside itself along the crease, and close the model again. Do the same with the right lower point. Both points now stick straight out to the sides.',
+    instruction: 'Open the layers of the right lower point and push it out to the right inside itself, along a crease from the centre at 45 degrees. Do the same on the left. The points stick straight out to the sides, over the bottom point. This is only to make the creases.',
     camera: cam([0, -2.4, 2.9], [0, 0.1, 0.1]),
   });
-  reverseFoldLeg(st, V.C_BL, 'B', 'L', -1, ARM_Y, 45, 'ARML', [1.2, 2.2]);
-  const c1 = st.creases;
-  reverseFoldLeg(st, V.C_TR, 'R', 'T', 1, ARM_Y, 45, 'ARMR', [1.2, 2.2]);
-  st.creases = [...c1, ...st.creases];
+  const S0 = S, lv0 = levels.slice(), k0 = st.keyframes.length;
+  let cr = [];
+  for (const [C, fa, fb, sd, name] of [LEGS[1], LEGS[0]]) { reverseFoldLeg(st, C, fa, fb, sd, ARM_Y, 45, name, [1.0, 2.0]); cr = [...cr, ...st.creases]; }
+  st.creases = cr;
+  const n = st.keyframes.length;
+  precrease = { st, S0, lv0, states: allStates.slice(allStates.length - n), creases: cr };
+  exposedColors(S, levels, 'thin star');
 }
 
-/* ---------------- STEP 11 — fold the front half of each side point up ---------------- */
+/* ---------------- STEP 12 — unfold the side points ---------------- */
 {
   const st = step({
-    title: 'Fold the front half of each side point up',
-    instruction: 'On each side point, fold the front layer up along the point\'s top edge, so each point is split evenly above and below the horizontal line.',
+    title: 'Unfold the side points',
+    instruction: 'Pull both side points back down to where they were. The model is a diamond again, now with the reverse fold creases.',
+    camera: cam([0, -2.4, 2.9], [0, 0.1, 0.1]),
+  });
+  const { st: fw, S0, lv0, states } = precrease, kfs = fw.keyframes;
+  let lastPos = false;
+  for (let i = kfs.length - 1; i >= 0; i--) {
+    const kf = kfs[i], prev = i ? states[i - 1] : S0, prevLv = i ? kfs[i - 1].layers : lv0;
+    const dur = kf.duration;
+    if (kf.hinges) {
+      const ops = kf.hinges.slice().reverse().map(h => ({ list: h.vertices, ...(h.axisPoints ? { pa: h.axisPoints[0], pb: h.axisPoints[1] } : { a: h.axis[0], b: h.axis[1] }), angle: -h.angle }));
+      hingeKF(st, ops, { kf: { duration: dur }, levels: prevLv });
+      lastPos = false;
+    } else {
+      positionsKF(st, prev, { kf: { duration: dur, ...(lastPos ? { chain: true } : {}) }, levels: prevLv });
+      lastPos = true;
+    }
+  }
+  S = S0; levels = lv0.slice();
+  st.creases = precrease.creases;
+}
+
+/* ---------------- STEP 13 — reverse petal fold each side ---------------- */
+{
+  const st = step({
+    title: 'Reverse petal fold the sides',
+    instruction: 'Using the creases, swing the right lower point out to the right again, and lift its front layer up above the horizontal crease so the point opens into a wide diamond. Repeat on the left. The model is a four-pointed star.',
     camera: cam([0, -2.4, 2.9], [0, 0.15, 0.05]),
   });
-  const ops = [];
-  let T = S, lv = levels;
-  for (const [C, fa, fb] of [[V.C_BL, 'B', 'L'], [V.C_TR, 'R', 'T']]) {
-    const isLeg = legFacesOf(C), leg = allFaces().filter(isLeg);
-    const mean = d => { const fl = leg.filter(f => OCTANTS[faceOctant[f]][0] === d); return fl.reduce((t, f) => t + levels[f], 0) / fl.length; };
-    const front = mean(fa) > mean(fb) ? fa : fb;
-    const fin = leg.filter(f => OCTANTS[faceOctant[f]][0] === front);
-    const list = vertsOf(fin).filter(v => Math.abs(S[v][1] - ARM_Y) > 1e-7);
-    const pa = [0, ARM_Y, 0], pb = [1, ARM_Y, 0];
-    const angle = valleyAngle(S, list, pa, pb, 180);
-    T = applyHinge(T, list, pa, pb, angle * DEG);
-    const save = levels; levels = lv; lv = stackFold(T, fin); levels = save;
-    ops.push({ list, pa, pb, angle });
+  let cr = [];
+  for (const [C, fa, fb, sd, name] of [LEGS[1], LEGS[0]]) {
+    reverseFoldLeg(st, C, fa, fb, sd, ARM_Y, 45, name, [0.9, 1.6]); cr = [...cr, ...st.creases];
+    const r = finUpOp(C, fa, fb, S, levels);
+    hingeKF(st, [r.op], { kf: { duration: 1.2 }, levels: compactLevels(r.lv, r.T) });
   }
-  hingeKF(st, ops, { kf: { duration: 1.5 }, levels: compactLevels(lv, T) });
+  st.creases = cr;
+  exposedColors(S, levels, 'star');
 }
 
 /* ---------------- STEP 12 — fold the side points in to the centre ---------------- */
@@ -924,31 +985,7 @@ const STRIP_W = 0.08;                     // half width of the leg strips
   hingeKF(st, ops, { kf: { duration: 1.6 }, levels: compactLevels(lv, T) });
   exposedColors(S, levels, 'strips');
 }
-/* ---------------- STEP 14 — fold the front flap down ---------------- */
-{
-  const st = step({
-    title: 'Fold the front flap down',
-    instruction: 'Fold the front upper flap down along the horizontal crease at its base, over the two strips.',
-    camera: cam([0, -2.4, 2.9], [0, 0.15, 0.05]),
-  });
-  const list = flood(S, V.C_BR, S[V.K_B], S[V.K_R]);
-  const ang = valleyAngle(S, list, S[V.K_B], S[V.K_R], 180);
-  const T = applyHinge(S, list, S[V.K_B], S[V.K_R], ang * DEG);
-  hingeKF(st, [{ list, a: V.K_B, b: V.K_R, angle: ang }], { kf: { duration: 1.4 }, levels: compactLevels(stackFold(T, facesOf(list)), T) });
-  exposedColors(S, levels, 'star');
-}
-
 /* ---------------- STEP 15 — fold the model in half and turn it: legs down ---------------- */
-// Mountain fold: the moved stack turns over and goes underneath what it overlaps.
-function stackUnder(T, moved) {
-  const ms = new Set(moved), out = levels.slice();
-  let base = Infinity;
-  faces.forEach((_, f) => { if (!ms.has(f) && moved.some(m => overlap(T, f, m))) base = Math.min(base, levels[f]); });
-  if (base === Infinity) base = Math.max(...moved.map(m => levels[m])) + 1;
-  const minM = Math.min(...moved.map(m => levels[m]));
-  moved.forEach(m => { out[m] = base - 1 - (levels[m] - minM); });
-  return out;
-}
 {
   const st = step({
     title: 'Fold in half and turn',
