@@ -863,13 +863,15 @@ const LEGS = [[V.C_BL, 'B', 'L', -1, 'ARML'], [V.C_TR, 'R', 'T', 1, 'ARMR']];
 {
   const st = step({
     title: 'Fold the back flap down behind',
-    instruction: 'Mountain fold the back upper flap down behind the model along the horizontal crease. The model is a diamond again, with a point at the top and at the bottom.',
+    instruction: 'Turn the model over. Fold the upper flap down along the horizontal crease, then turn the model back. (In hand you can just mountain fold the back flap down.) The model is a diamond again, with a point at the top and at the bottom.',
     camera: cam([0, -2.4, 2.9], [0, 0.15, 0.05]),
   });
+  turnOverKF(st, { kf: { duration: 1.2 } });
   const list = flood(S, V.C_TL, S[V.K_T], S[V.K_L]);
-  const ang = -valleyAngle(S, list, S[V.K_T], S[V.K_L], 180);
+  const ang = valleyAngle(S, list, S[V.K_T], S[V.K_L], 180);
   const T = applyHinge(S, list, S[V.K_T], S[V.K_L], ang * DEG);
-  hingeKF(st, [{ list, a: V.K_T, b: V.K_L, angle: ang }], { kf: { duration: 1.4 }, levels: compactLevels(stackUnder(T, facesOf(list)), T) });
+  hingeKF(st, [{ list, a: V.K_T, b: V.K_L, angle: ang }], { kf: { duration: 1.4 }, levels: compactLevels(stackFold(T, facesOf(list)), T) });
+  turnOverKF(st, { kf: { duration: 1.2 } });
   exposedColors(S, levels, 'back flap down');
 }
 
