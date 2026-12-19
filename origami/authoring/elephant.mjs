@@ -215,6 +215,34 @@ let S = flat, sigma = new Array(nF).fill(0);
 let levels = new Array(nF).fill(0);   // stack height order of each face in flat states (+z = higher)
 const steps = [], allStates = [flat];
 function step(def) { const st = { ...def, keyframes: [] }; steps.push(st); return st; }
+// In a flat state, faces joined across an unfolded crease are one piece of paper: give
+// them one height (the higher one needs), so no step shows along the crease. Overlapping
+// faces keep their order. If the order cannot hold with the pieces level, keep the input.
+function seamLevels(lv, T) {
+  if (!T.every(p => Math.abs(p[2]) < 1e-6)) return lv;
+  const par = [...Array(nF).keys()], find = x => (par[x] === x ? x : (par[x] = find(par[x])));
+  const up = f => faceNormal(T, f)[2] > 0;
+  edges.forEach((ed, e) => {
+    const fl = edgeFaces[e];
+    if (fl.length !== 2 || up(fl[0]) !== up(fl[1])) return;
+    const A = T[ed[0]], k = norm(sub(T[ed[1]], A));
+    const side = f => Math.sign(cross(k, sub(faceCentroid(T, f), A))[2]);
+    if (side(fl[0]) !== side(fl[1])) par[find(fl[0])] = find(fl[1]);
+  });
+  const below = [];                 // [lower, upper] pairs of overlapping faces
+  for (let f = 0; f < nF; f++) for (let g = f + 1; g < nF; g++) {
+    if (round(lv[f]) === round(lv[g]) || !overlap(T, f, g)) continue;
+    below.push(lv[f] < lv[g] ? [f, g] : [g, f]);
+  }
+  if (below.some(([a, b]) => find(a) === find(b))) return lv;
+  const h = new Array(nF).fill(0);
+  for (let it = 0; it <= nF + 1; it++) {
+    let ch = false;
+    for (const [a, b] of below) if (h[find(b)] < h[find(a)] + 1) { h[find(b)] = h[find(a)] + 1; ch = true; }
+    if (!ch) return [...Array(nF).keys()].map(f => h[find(f)]);
+  }
+  return lv;                        // a cycle: the pieces cannot all lie level
+}
 function hingeKF(st, ops, opts = {}) {
   // ops: [{list, a, b (vertex indices) | pa, pb (points), angle (deg)}]
   let T = S;
@@ -233,7 +261,7 @@ function hingeKF(st, ops, opts = {}) {
     out.push(h);
   }
   const kf = { hinges: out, ...opts.kf };
-  if (opts.levels) { kf.layers = opts.levels.map(round); levels = opts.levels.slice(); sigma = sigmaFromLevels(T, levels); }
+  if (opts.levels) { levels = seamLevels(opts.levels, T).slice(); kf.layers = levels.map(round); sigma = sigmaFromLevels(T, levels); }
   if (opts.sigma) { kf.sigma = opts.sigma(T).map(round); sigma = kf.sigma; }
   st.keyframes.push(kf);
   S = T; allStates.push(S);
@@ -241,7 +269,7 @@ function hingeKF(st, ops, opts = {}) {
 }
 function positionsKF(st, T, opts = {}) {
   const kf = { positions: roundS(T), ...opts.kf };
-  if (opts.levels) { kf.layers = opts.levels.map(round); levels = opts.levels.slice(); sigma = sigmaFromLevels(T, levels); }
+  if (opts.levels) { levels = seamLevels(opts.levels, T).slice(); kf.layers = levels.map(round); sigma = sigmaFromLevels(T, levels); }
   if (opts.sigma) { kf.sigma = opts.sigma(T).map(round); sigma = kf.sigma; }
   st.keyframes.push(kf);
   S = T; allStates.push(S);
