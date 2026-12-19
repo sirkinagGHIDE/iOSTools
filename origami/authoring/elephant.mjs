@@ -827,6 +827,27 @@ function reverseFoldLeg(st, Cl, dTop, dBot, side, yIn, creaseDeg, cutName, dur) 
     .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => topS.has(f)) ? 'M' : 'V' }));
 }
 
+// Precrease: valley fold the whole lower point (both layers together) up along the line
+// the reverse fold will use. Same crease, same outline, one rigid hinge.
+function valleyFoldLeg(st, Cl, side, yIn, creaseDeg, cutName, dur) {
+  const isLeg = legFacesOf(Cl);
+  const Ld = [side * Math.cos(creaseDeg * DEG), -Math.sin(creaseDeg * DEG)], P0 = [0, yIn];
+  requireCut(cutName, { faces: isLeg, line: { p: P0, d: Ld } });
+  const sideOf = p => Math.sign(cross2(Ld, sub2(p, P0)));
+  const tipSide = sideOf(S[Cl]);
+  const tip = allFaces().filter(isLeg).filter(fi => sideOf(faceCentroid(S, fi)) === tipSide);
+  const onLn = v => Math.abs(cross2(Ld, sub2(S[v], P0))) < 1e-6;
+  const list = vertsOf(tip).filter(v => !onLn(v));
+  const A = [P0[0], P0[1], 0], B = [P0[0] + Ld[0], P0[1] + Ld[1], 0];
+  const ang = valleyAngle(S, list, A, B, 180);
+  const T = applyHinge(S, list, A, B, ang * DEG);
+  hingeKF(st, [{ list, pa: A, pb: B, angle: ang }], { kf: { duration: dur }, levels: compactLevels(stackFold(T, tip), T) });
+  const tipS = new Set(tip);
+  st.creases = edges.map((_, e) => e)
+    .filter(e => onLn(edges[e][0]) && onLn(edges[e][1]) && edgeFaces[e].some(f => tipS.has(f)))
+    .map(e => ({ edge: edges[e], type: 'V' }));
+}
+
 /* ---------------- ELEPHANT STEPS ---------------- */
 const dump = () => { if (!process.env.DUMP) return;
   console.log(labels.map((l, v) => `${l}: ${S[v].map(x => x.toFixed(3)).join(',')}`).join('\n'));
@@ -879,13 +900,13 @@ const LEGS = [[V.C_BL, 'B', 'L', -1, 'ARML'], [V.C_TR, 'R', 'T', 1, 'ARMR']];
 let precrease;
 {
   const st = step({
-    title: 'Reverse fold the lower points out',
-    instruction: 'Open the layers of the right lower point and push it out to the right inside itself, along a crease from the centre at 45 degrees. Do the same on the left. The points stick straight out to the sides, over the bottom point. This is only to make the creases.',
+    title: 'Fold the lower points out',
+    instruction: 'Fold the right lower point up and out to the right along a crease from the centre at 45 degrees, so it sticks straight out to the side. Do the same on the left. This is only to make the creases.',
     camera: cam([0, -2.4, 2.9], [0, 0.1, 0.1]),
   });
   const S0 = S, lv0 = levels.slice(), k0 = st.keyframes.length;
   let cr = [];
-  for (const [C, fa, fb, sd, name] of [LEGS[1], LEGS[0]]) { reverseFoldLeg(st, C, fa, fb, sd, ARM_Y, 45, name, [1.0, 2.0]); cr = [...cr, ...st.creases]; }
+  for (const [C, fa, fb, sd, name] of [LEGS[1], LEGS[0]]) { valleyFoldLeg(st, C, sd, ARM_Y, 45, name, 1.4); cr = [...cr, ...st.creases]; }
   st.creases = cr;
   const n = st.keyframes.length;
   precrease = { st, S0, lv0, states: allStates.slice(allStates.length - n), creases: cr };
