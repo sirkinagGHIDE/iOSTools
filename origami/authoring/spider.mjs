@@ -98,7 +98,10 @@ class Restart extends Error {}
 // Corner levels (settleCorners): from this step on (1-based; the legs), max tilt of a face
 // and of the bending strip at a leg crease, one level in model units (the layerGap below),
 // and the weight that lets everything settle down once the creases are closed.
-const SETTLE_FROM = 12, MAX_TILT = 5, RAMP_TILT = 60, LAYER = 0.00133, GRAVITY = 0.01;
+// LAYER is the page's default layer gap (LAYER_EPS in index.html: true to scale, 0.1 mm
+// paper on a 15 cm sheet), read from the page so the two cannot drift apart.
+const LAYER = +fs.readFileSync(HTML, 'utf8').match(/const LAYER_EPS = ([0-9.]+);/)[1];
+const SETTLE_FROM = 12, MAX_TILT = 5, RAMP_TILT = 60, GRAVITY = 0.01;
 function run() {
 const SETTLE = [];          // keyframes whose end state gets corner levels (see settleCorners)
 const RAMP_FACES = new Set(), SPLITS = [], RAMP_PIECE = new Map();
@@ -1398,11 +1401,7 @@ const { coords, labels, faces, edges, assign, steps, nV, nF, SPLITS } = RUN;
 /* ---------------- emit ---------------- */
 const model = {
   name: 'Spider',
-  // True to scale: 0.1 mm paper on a 15 cm sheet (the sheet is 2 units wide), so the
-  // 32 layers of the narrowed frog base draw 3.2 mm thick, as the folded paper is.
-  layerGap: LAYER,
   liftEase: true,
-  steepSigma: 0.15,  // the same separation as the default (0.05 x 0.004) for flaps on edge
   creasePattern: {
     file_spec: 1.1,
     file_creator: 'origami/authoring/spider.mjs',

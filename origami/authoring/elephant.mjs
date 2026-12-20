@@ -1139,7 +1139,6 @@ steps.forEach(st => {
 });
 const model = {
   name: 'Elephant',
-  layerGap: 0.00133,        // real paper: about 0.1 mm on a 15 cm sheet (as the spider)
   creasePattern: {
     file_spec: 1.1,
     file_creator: 'origami/authoring/elephant.mjs',
