@@ -1072,49 +1072,63 @@ const isOFace = (() => { const bs = new Set(baseFaces.map((f, i) => (f.includes(
     title: 'Fold in half, legs inside',
     instruction: 'Fold the model in half along its length, folding both halves down and away from you so the legs end up inside. Lay it on its side and turn it so the legs point down: the long point on the right will be the head and trunk, the point on the left the hind leg.',
     camera: cam([1.7, -2.0, 1.6], [0, 0.3, 0.2]),
-    fullLift: true,
   });
   const S0 = S, lv0 = levels.slice();
   const right = S0.map((p, v) => v).filter(v => S0[v][0] > 1e-7), left = S0.map((p, v) => v).filter(v => S0[v][0] < -1e-7);
   const fR = facesOf(right), fL = facesOf(left);
-  const minOf = F => Math.min(...F.map(f => lv0[f])), maxOf = F => Math.max(...F.map(f => lv0[f]));
   const sgn0 = allFaces().map(f => (faceNormal(S0, f)[2] >= 0 ? 1 : -1));
-  // each half keeps its own stack along its own normal, the innermost layers half a gap
-  // either side of the plane where the halves meet
-  const h = allFaces().map(f => lv0[f] - (fR.includes(f) ? minOf(fR) : minOf(fL)) + 0.5);
-  const sig = h.map((x, f) => x * sgn0[f]);
+  // Each half keeps its outside (the top of the stack now) flat; its layers lie inside it,
+  // depth hOut counted in from the outside. The halves (mirror images) hinge at the spine
+  // and close until their insides touch: the top half rests at the angle the thickest
+  // places inside hold it at (the line over twice the inside depth at each distance u from
+  // the spine that is lowest across the half, i.e. at its middle).
+  const GAP = +fs.readFileSync(HTML, 'utf8').match(/const LAYER_EPS = ([0-9.]+);/)[1];
+  const hOut = compactLevels(lv0.map(l => -l), S0);        // the halves do not overlap flat
+  const U = Math.max(...S0.map(p => p[0]));
+  const prof = [];
+  for (let u = 0; u <= U + 1e-9; u += U / 200) {
+    let d = 0;
+    for (const f of fR) { const xs = faces[f].map(v => S0[v][0]); if (Math.min(...xs) <= u + 1e-9 && Math.max(...xs) >= u - 1e-9) d = Math.max(d, (hOut[f] + 1) * GAP); }
+    prof.push([u, 2 * d]);
+  }
+  const Hof = t => Math.max(...prof.map(([u, p]) => p - t * u));
+  let lo = -1, hi = 1;
+  for (let k = 0; k < 100; k++) { const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (Hof(m1) + m1 * U / 2 < Hof(m2) + m2 * U / 2) hi = m2; else lo = m1; }
+  const tOpen = (lo + hi) / 2, H = Hof(tOpen), theta = Math.atan(tOpen);
+  console.log(`fold in half: spine thickness ${(H / GAP).toFixed(1)} layers, halves open ${(theta / DEG).toFixed(2)} deg`);
+  // offsets along each face's outward normal from the raw plane (which runs through the
+  // middle of the spine): the outside of each half at H/2, its layers inward from there
+  const sig = allFaces().map(f => (H / 2 / GAP - hOut[f] - 0.5) * sgn0[f]);
   const rotY = (p, ang) => [p[0] * Math.cos(ang) + p[2] * Math.sin(ang), p[1], -p[0] * Math.sin(ang) + p[2] * Math.cos(ang)];
   const reach = Math.max(...S0.map(p => Math.abs(p[0])));
-  const GAP = 0.00133, thick = (Math.max(maxOf(fL) - minOf(fL), maxOf(fR) - minOf(fR)) + 1) * GAP;
-  const tent = phi => S0.map((p, v) => {
+  const PHI = 90 - theta / DEG / 2;                       // each half's turn: open by theta
+  const tent = phi => S0.map(p => {
     const q = p[0] > 1e-7 ? rotY(p, phi) : p[0] < -1e-7 ? rotY(p, -phi) : p.slice();
-    return [q[0], q[1], q[2] + reach * Math.sin(phi) + thick * Math.sin(phi)];
+    return [q[0], q[1], q[2] + (reach + H / 2) * Math.sin(phi)];
   });
   const downAngle = (p, A, B, deg) => (rotate(p, A, norm(sub(B, A)), deg / 2 * DEG)[2] < p[2] - 1e-9 ? deg : -deg);
   const tipL = left.reduce((a, v) => (S0[v][0] < S0[a][0] ? v : a)), tipR = right.reduce((a, v) => (S0[v][0] > S0[a][0] ? v : a));
   const arrows = [tipL, tipR].map(v => ({ from: v, axis: [V.C_TL, V.C_BR], angle: downAngle(S0[v], S0[V.C_TL], S0[V.C_BR], 160) }));
   const N1 = 16;
   for (let i = 1; i <= N1; i++) {
-    const phi = (90 * i / N1) * DEG;
+    const phi = (PHI * i / N1) * DEG;
     positionsKF(st, tent(phi), { kf: { duration: 1.8 / N1, ...(i > 1 ? { chain: true } : { arrows }) }, sigma: () => sig });
   }
-  // tip over onto the left half: the legs (pointing down) swing out to +x
-  const Tup = S;
-  const N2 = 12;
+  // tip over onto the left half (it ends flat, its outside down); the legs swing out to +x
+  const Tup = S, N2 = 12, A2 = PHI - 180, lvSet = new Set(left);
   for (let i = 1; i <= N2; i++) {
-    const a = (-90 * i / N2) * DEG;
+    const a = (A2 * i / N2) * DEG;
     let T = Tup.map(p => rotY(p, a));
-    const zmin = Math.min(...T.map(p => p[2])), xs = T.map(p => p[0]), cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-    T = T.map(p => [p[0] - cx, p[1], p[2] - zmin + thick * Math.abs(Math.sin(a)) * 0.5]);
-    if (i === N2) T = T.map(p => [p[0], p[1], Math.abs(p[2] - T[0][2]) < 1e-6 ? 0 : p[2] - T[0][2]]);
-    if (i < N2) positionsKF(st, T, { kf: { duration: 1.4 / N2, ...(i > 1 ? { chain: true } : {}) }, sigma: () => sig });
-    else {
-      // flat on its side: the left half below, its outside face down; the right half on top
-      const flat = T.map(p => [p[0], p[1], 0]);
-      const lvEnd = allFaces().map(f => (fL.includes(f) ? maxOf(fL) - lv0[f] : maxOf(fL) - minOf(fL) + 1 + lv0[f] - minOf(fR)));
-      positionsKF(st, flat, { kf: { duration: 1.4 / N2, chain: true }, levels: compactLevels(lvEnd, flat) });
-    }
+    const xs = T.map(p => p[0]), cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    // raw plane of the lower half at H/2 when down; on the way, keep the lowest point up
+    const zl = i === N2 ? Math.min(...left.map(v => T[v][2])) : Math.min(...T.map(p => p[2])) - H / 2 * Math.abs(Math.sin(a));
+    T = T.map(p => [p[0] - cx, p[1], p[2] - zl + H / 2]);
+    if (i === N2) left.forEach(v => { T[v][2] = H / 2; });      // exactly flat
+    positionsKF(st, T, { kf: { duration: 1.4 / N2, ...(i > 1 ? { chain: true } : {}) }, sigma: () => sig });
   }
+  // stack order for the checks: the left half below, outside down; the right half above
+  const maxL = Math.max(...fL.map(f => lv0[f])), minL = Math.min(...fL.map(f => lv0[f])), minR = Math.min(...fR.map(f => lv0[f]));
+  levels = allFaces().map(f => (fL.includes(f) ? maxL - lv0[f] : maxL - minL + 1 + lv0[f] - minR));
   exposedColors(S, levels, 'half');
   // quarter turn: legs down, head right
   const xs = S.map(p => p[0]), ys = S.map(p => p[1]);
