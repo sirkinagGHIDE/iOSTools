@@ -1042,22 +1042,84 @@ const STRIP_W = ARM_Y / 2;
   hingeKF(st, ops, { kf: { duration: 1.6 }, levels: compactLevels(lv, T) });
   exposedColors(S, levels, 'strips');
 }
-/* ---------------- STEP 15 — fold the model in half and turn it: legs down ---------------- */
+/* ---------------- STEP 16 — turn over, fold the middle point down to the centre line ---------------- */
+// After turning over, the top of the stack is the triangle from the centre of the paper (O)
+// down to the leg line. Its point folds down onto the leg line (all its layers together:
+// they share the point), leaving a small triangle that points at the centre line.
+const isOFace = (() => { const bs = new Set(baseFaces.map((f, i) => (f.includes(V.O) ? i : -1)).filter(i => i >= 0)); return fi => bs.has(faceParent[fi]); })();
 {
   const st = step({
-    title: 'Fold in half and turn',
-    instruction: 'Mountain fold the whole model in half along the vertical centre line, left half behind. Then turn it a quarter turn so the strips point down: they are the front legs, the long point on the right will be the head and trunk, the point on the left the hind leg.',
-    camera: cam([0.25, -1.3, 3.3], [0.25, 0.3, 0]),
+    title: 'Turn over, fold the middle point down',
+    instruction: 'Turn the model over. Fold the point of the triangle in the middle down so its tip touches the horizontal centre line, between the legs.',
+    camera: cam([0, -2.2, 2.6], [0, 0.25, 0.05]),
   });
-  const list = S.map((p, v) => v).filter(v => S[v][0] < -1e-7);
-  const pa = [0, 0, 0], pb = [0, 1, 0];
-  const angle = -valleyAngle(S, list, pa, pb, 180);
+  turnOverKF(st, { kf: { duration: 1.2 } });
+  const yO = S[V.O][1], y0 = (yO + ARM_Y) / 2;
+  requireCut('TRI', { faces: isOFace, line: { p: [0, y0], d: [1, 0] } });
+  const list = vertsOf(allFaces().filter(isOFace)).filter(v => S[v][1] > y0 + 1e-7);
+  const pa = [0, y0, 0], pb = [1, y0, 0];
+  const angle = valleyAngle(S, list, pa, pb, 180);
   const T = applyHinge(S, list, pa, pb, angle * DEG);
-  hingeKF(st, [{ list, pa, pb, angle }], { kf: { duration: 1.6 }, levels: compactLevels(stackUnder(T, facesOf(list)), T) });
+  hingeKF(st, [{ list, pa, pb, angle }], { kf: { duration: 1.4 }, levels: compactLevels(stackFold(T, facesOf(list)), T) });
+  exposedColors(S, levels, 'middle point down');
+}
+/* ---------------- STEP 17 — fold in half, legs inside, and lay it on its side ---------------- */
+// The legs' folded side faces the table, so the halves fold down, away from the viewer:
+// the middle rises while they close (the model ends standing on its legs), then it tips
+// over onto its side and turns so the legs point down and the head (the top point) right.
+{
+  const st = step({
+    title: 'Fold in half, legs inside',
+    instruction: 'Fold the model in half along its length, folding both halves down and away from you so the legs end up inside. Lay it on its side and turn it so the legs point down: the long point on the right will be the head and trunk, the point on the left the hind leg.',
+    camera: cam([1.7, -2.0, 1.6], [0, 0.3, 0.2]),
+    fullLift: true,
+  });
+  const S0 = S, lv0 = levels.slice();
+  const right = S0.map((p, v) => v).filter(v => S0[v][0] > 1e-7), left = S0.map((p, v) => v).filter(v => S0[v][0] < -1e-7);
+  const fR = facesOf(right), fL = facesOf(left);
+  const minOf = F => Math.min(...F.map(f => lv0[f])), maxOf = F => Math.max(...F.map(f => lv0[f]));
+  const sgn0 = allFaces().map(f => (faceNormal(S0, f)[2] >= 0 ? 1 : -1));
+  // each half keeps its own stack along its own normal, the innermost layers half a gap
+  // either side of the plane where the halves meet
+  const h = allFaces().map(f => lv0[f] - (fR.includes(f) ? minOf(fR) : minOf(fL)) + 0.5);
+  const sig = h.map((x, f) => x * sgn0[f]);
+  const rotY = (p, ang) => [p[0] * Math.cos(ang) + p[2] * Math.sin(ang), p[1], -p[0] * Math.sin(ang) + p[2] * Math.cos(ang)];
+  const reach = Math.max(...S0.map(p => Math.abs(p[0])));
+  const GAP = 0.00133, thick = (Math.max(maxOf(fL) - minOf(fL), maxOf(fR) - minOf(fR)) + 1) * GAP;
+  const tent = phi => S0.map((p, v) => {
+    const q = p[0] > 1e-7 ? rotY(p, phi) : p[0] < -1e-7 ? rotY(p, -phi) : p.slice();
+    return [q[0], q[1], q[2] + reach * Math.sin(phi) + thick * Math.sin(phi)];
+  });
+  const downAngle = (p, A, B, deg) => (rotate(p, A, norm(sub(B, A)), deg / 2 * DEG)[2] < p[2] - 1e-9 ? deg : -deg);
+  const tipL = left.reduce((a, v) => (S0[v][0] < S0[a][0] ? v : a)), tipR = right.reduce((a, v) => (S0[v][0] > S0[a][0] ? v : a));
+  const arrows = [tipL, tipR].map(v => ({ from: v, axis: [V.C_TL, V.C_BR], angle: downAngle(S0[v], S0[V.C_TL], S0[V.C_BR], 160) }));
+  const N1 = 16;
+  for (let i = 1; i <= N1; i++) {
+    const phi = (90 * i / N1) * DEG;
+    positionsKF(st, tent(phi), { kf: { duration: 1.8 / N1, ...(i > 1 ? { chain: true } : { arrows }) }, sigma: () => sig });
+  }
+  // tip over onto the left half: the legs (pointing down) swing out to +x
+  const Tup = S;
+  const N2 = 12;
+  for (let i = 1; i <= N2; i++) {
+    const a = (-90 * i / N2) * DEG;
+    let T = Tup.map(p => rotY(p, a));
+    const zmin = Math.min(...T.map(p => p[2])), xs = T.map(p => p[0]), cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    T = T.map(p => [p[0] - cx, p[1], p[2] - zmin + thick * Math.abs(Math.sin(a)) * 0.5]);
+    if (i === N2) T = T.map(p => [p[0], p[1], Math.abs(p[2] - T[0][2]) < 1e-6 ? 0 : p[2] - T[0][2]]);
+    if (i < N2) positionsKF(st, T, { kf: { duration: 1.4 / N2, ...(i > 1 ? { chain: true } : {}) }, sigma: () => sig });
+    else {
+      // flat on its side: the left half below, its outside face down; the right half on top
+      const flat = T.map(p => [p[0], p[1], 0]);
+      const lvEnd = allFaces().map(f => (fL.includes(f) ? maxOf(fL) - lv0[f] : maxOf(fL) - minOf(fL) + 1 + lv0[f] - minOf(fR)));
+      positionsKF(st, flat, { kf: { duration: 1.4 / N2, chain: true }, levels: compactLevels(lvEnd, flat) });
+    }
+  }
   exposedColors(S, levels, 'half');
-  // quarter turn about the vertical axis through the middle of the body
-  const all = S.map((p, v) => v), c = [0.25, 0.293, 0];
-  hingeKF(st, [{ list: all, pa: c, pb: add(c, [0, 0, 1]), angle: -90, arrow: false }], { kf: { duration: 1.2 } });
+  // quarter turn: legs down, head right
+  const xs = S.map(p => p[0]), ys = S.map(p => p[1]);
+  const c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, 0];
+  hingeKF(st, [{ list: S.map((p, v) => v), pa: c, pb: add(c, [0, 0, 1]), angle: -90, arrow: false }], { kf: { duration: 1.2 } });
 }
 /* ---------------- checks ---------------- */
 // Outside colors: every face visible from above (nothing higher overlaps it) must show
@@ -1098,7 +1160,12 @@ const assign = edges.map((e, i) => (edgeFaces[i].length === 1 ? 'B' : 'F'));
     return Math.sign(dot(cross(n1, n2), sub(T[b], T[a])));
   };
   // Calibrate with step 1's first fold: valley seen from the front (colored, up) side.
-  const ref = sgn(allStates[1], edgeOf('O', 'X_TR'));
+  // (the edge of that fold that starts at O: later cuts can split O-X_TR)
+  const eRef = edges.findIndex(([p, q]) => { if (p !== V.O && q !== V.O) return false;
+    const u = sub2(coords[p === V.O ? q : p], coords[V.O]), w = sub2(coords[V.X_TR], coords[V.O]);
+    return Math.abs(cross2(u, w)) < 1e-9 && u[0] * w[0] + u[1] * w[1] > 0; });
+  if (eRef < 0) throw new Error('reference edge O-X_TR not found');
+  const ref = sgn(allStates[1], eRef);
   allStates.forEach(T => edges.forEach((_, e) => {
     if (assign[e] !== 'F' || flexEdges.has(e)) return;     // flex lines stay F (no crease)
     const s = sgn(T, e);
