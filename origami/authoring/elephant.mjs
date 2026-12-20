@@ -840,7 +840,10 @@ function reverseFoldLeg(st, Cl, dTop, dBot, side, yIn, creaseDeg, cutName, dur) 
   const Tend = clone(S0);
   [...tipTop, ...tipBot, Cl].forEach(v => { Tend[v] = reflectIn(S0[v], S0[Pin], a3); });
   states.push(Tend);
-  const lvFinal = physLevels(states.at(-2), Tend, lvEnd, states.slice(Math.ceil(states.length / 3) - 1, -1));
+  // Both ends on the scale the flat keyframes are drawn with (seamLevels), so the faces
+  // that do not move keep their height through the fold.
+  const lvFinal = seamLevels(physLevels(states.at(-2), Tend, lvEnd, states.slice(Math.ceil(states.length / 3) - 1, -1)), Tend);
+  const lvOpenS = seamLevels(lvOpen, Topen);
   const arrows = [{ from: Cl, axis: [Pin, Qbot], angle: upAngle(S0[Cl], S0[Pin], S0[Qbot], 170) }];
   // Faces that turn over (the fin, both halves of the point) swap levels as they pass
   // vertical (foldLevels); the others reach the final order early, while the halves of the
@@ -848,7 +851,7 @@ function reverseFoldLeg(st, Cl, dTop, dBot, side, yIn, creaseDeg, cutName, dur) 
   states.forEach((T, i) => {
     const u = Math.min(1, 3 * (i + 1) / states.length);
     positionsKF(st, T, { kf: { duration: dur[1] / states.length, ...(i ? { chain: true } : { arrows }) },
-      levels: foldLevels(T, Topen, lvOpen, Tend, lvFinal, u) });
+      levels: foldLevels(T, Topen, lvOpenS, Tend, lvFinal, u) });
   });
   st.creases = edges.map((_, e) => e)
     .filter(e => onL.includes(edges[e][0]) && onL.includes(edges[e][1]) && edgeFaces[e].some(f => tip.includes(f)))
@@ -1136,6 +1139,7 @@ steps.forEach(st => {
 });
 const model = {
   name: 'Elephant',
+  layerGap: 0.00133,        // real paper: about 0.1 mm on a 15 cm sheet (as the spider)
   creasePattern: {
     file_spec: 1.1,
     file_creator: 'origami/authoring/elephant.mjs',
