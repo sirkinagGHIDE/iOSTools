@@ -109,6 +109,7 @@ button.row:active,.mrow:active{background:var(--yellow)}
 .mtags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
 .mtags .tag{font-size:12px;padding:1px 6px}
 .tag.always{background:#fff;border-style:dashed;color:#000}
+.tag.excl{background:#fff;color:#c4001a;border-color:#c4001a}
 /* master list: select / reorder modes */
 .modebar{display:flex;gap:8px;margin:10px 0 0}
 .modebar .chip{flex:none}
@@ -442,7 +443,10 @@ const catById = id => S.categories.find(c => c.id === id);
 const catName = id => catById(id)?.name || 'Other';
 const tripById = id => S.trips.find(t => t.id === id);
 const masterById = id => S.items.find(i => i.id === id);
-const matches = (m, tags) => !m.tags.length || m.tags.some(t => tags.includes(t));
+/* An item goes on a trip when it has no tags or shares one with the trip,
+   unless the trip has one of the item's exclusion tags (exclusion wins). */
+const excluded = (m, tags) => (m.excl || []).some(t => tags.includes(t));
+const matches = (m, tags) => !excluded(m, tags) && (!m.tags.length || m.tags.some(t => tags.includes(t)));
 
 function computeQty(r, nights) {
   if (!r || r.mode === 'none') return null;
@@ -880,7 +884,7 @@ function viewMaster() {
   </div>` : ''}
   <div class="modebar">
     ${mmode
-      ? `<span class="hint" style="margin:0;align-self:center">${mmode === 'select' ? 'Tap items to select them.' : 'Use ↑ ↓ to move items within their category. Trips follow this order.'}</span>
+      ? `<span class="hint" style="margin:0;align-self:center">${mmode === 'select' ? 'Tap items to select them.' : '↑ ↓ move one step, ⤒ ⤓ jump to the top or bottom of the category. Trips follow this order.'}</span>
          <span class="spacer"></span><button class="chip on" data-act="setMode" data-mode="">Done</button>`
       : `<button class="chip" data-act="setMode" data-mode="select">Select</button>
          <button class="chip" data-act="setMode" data-mode="reorder">Reorder</button>`}
@@ -899,6 +903,7 @@ function viewMaster() {
             <button class="ordbtn" data-act="moveTop" data-id="${m.id}" aria-label="Move to top"${k === 0 ? ' disabled' : ''}>⤒</button>
             <button class="ordbtn" data-act="moveItem" data-id="${m.id}" data-dir="-1" aria-label="Move up"${k === 0 ? ' disabled' : ''}>↑</button>
             <button class="ordbtn" data-act="moveItem" data-id="${m.id}" data-dir="1" aria-label="Move down"${k === g.items.length - 1 ? ' disabled' : ''}>↓</button>
+            <button class="ordbtn" data-act="moveBottom" data-id="${m.id}" aria-label="Move to bottom"${k === g.items.length - 1 ? ' disabled' : ''}>⤓</button>
           </div>`).join('') : g.items.map(m => `
           <button class="mrow${selected.has(m.id) ? ' sel' : ''}" data-act="${mmode === 'select' ? 'toggleSel' : 'editMaster'}" data-id="${m.id}">
             ${mmode === 'select' ? '<span class="check"></span>' : ''}
@@ -906,6 +911,7 @@ function viewMaster() {
               <div>${esc(m.name)}</div>
               <div class="mtags">
                 ${m.tags.length ? m.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('') : '<span class="tag always">always</span>'}
+                ${(m.excl || []).map(t => `<span class="tag excl" title="Left off trips tagged ${esc(t)}">✕ ${esc(t)}</span>`).join('')}
                 ${m.qty && m.qty.mode !== 'none' ? `<span class="tag always">${esc(qtyLabel(m.qty))}</span>` : ''}
               </div>
             </div>
@@ -998,6 +1004,16 @@ function moveTop(id) {
   S.items.splice(S.items.indexOf(m), 1);
   S.items.splice(S.items.indexOf(first), 0, m);
   save(); render(); toast(`${m.name} moved to top`);
+}
+/* Put an item right after the last item of its category. */
+function moveBottom(id) {
+  const m = masterById(id); if (!m) return;
+  const same = S.items.filter(x => x.cat === m.cat);
+  const last = same[same.length - 1];
+  if (last === m) return;
+  S.items.splice(S.items.indexOf(m), 1);
+  S.items.splice(S.items.indexOf(last) + 1, 0, m);
+  save(); render(); toast(`${m.name} moved to bottom`);
 }
 /* Swap an item with its neighbour in the same category (in the full master list). */
 function moveItem(id, dir) {
@@ -1152,9 +1168,11 @@ function tripSheet(t) {
   }, () => {
     const tags = readChips(sheetBody);
     const n = S.items.filter(m => matches(m, tags)).length;
+    const off = S.items.filter(m => excluded(m, tags)).length;
+    const offTxt = off ? ` ${off} left off by exclusions.` : '';
     $('#tPreview').textContent = isNew
-      ? `${n} items from your master list will be included.`
-      : `${n} master items match these tags. Manual edits and trip-only items are kept.`;
+      ? `${n} items from your master list will be included.${offTxt}`
+      : `${n} master items match these tags.${offTxt} Manual edits and trip-only items are kept.`;
   });
   if (isNew) setTimeout(() => $('#tName')?.focus(), 250);
 }
@@ -1162,14 +1180,15 @@ function tripSheet(t) {
 /* ---------- master item form ---------- */
 function masterSheet(m, opts = {}) {
   const isNew = !m || !m.id;
-  const d = Object.assign({ name: '', cat: S.categories[0]?.id, tags: [], qty: null }, m || {});
+  const d = Object.assign({ name: '', cat: S.categories[0]?.id, tags: [], excl: [], qty: null }, m || {});
   const q = d.qty || { mode: 'none' };
   const mode = q.mode || 'none';
   openSheet(isNew ? 'New master item' : 'Edit master item', `
     <form>
       <label class="field"><span>Item</span><input class="in" id="mName" value="${esc(d.name)}" autocapitalize="sentences"></label>
       <label class="field"><span>Category</span><select class="in" id="mCat">${catOptions(d.cat)}</select></label>
-      <div class="field"><span>Tags</span><div class="chips">${tagChips(d.tags)}</div></div>
+      <div class="field"><span>Tags</span><div class="chips" id="mTags">${tagChips(d.tags)}</div></div>
+      <div class="field"><span>Exclude — leave off trips tagged</span><div class="chips" id="mExcl">${tagChips(d.excl || [])}</div></div>
       <div class="preview" id="mTagHint"></div>
       <div class="field"><span>Quantity</span>
         <div class="seg">
@@ -1194,14 +1213,17 @@ function masterSheet(m, opts = {}) {
     save: () => {
       const name = $('#mName').value.trim();
       if (!name) { $('#mName').focus(); return; }
-      const out = { name, cat: $('#mCat').value, tags: readChips(sheetBody), qty: readQty() };
+      const out = { name, cat: $('#mCat').value, tags: readChips($('#mTags')), qty: readQty() };
+      const excl = readChips($('#mExcl'));
       if (isNew) {
         const item = { id: uid(), ...out };
+        if (excl.length) item.excl = excl;
         S.items.push(item); save(); closeSheet();
         opts.onSaved && opts.onSaved(item);
         toast('Saved to master list');
       } else {
         Object.assign(m, out);
+        if (excl.length) m.excl = excl; else delete m.excl;   // no field unless used
         const n = propagate(m);
         save(); closeSheet();
         if (n) toast(`Updated in ${n} trip${n === 1 ? '' : 's'}`);
@@ -1221,7 +1243,11 @@ function masterSheet(m, opts = {}) {
     $('#qPreview').textContent = md === 'nights'
       ? 'Nights → qty:  ' + [1, 3, 5, 7, 10].map(n => `${n} → ${computeQty(r, n)}`).join('  ·  ')
       : '';
-    $('#mTagHint').textContent = readChips(sheetBody).length ? 'Joins trips with any of these tags.' : 'No tags: goes on every trip.';
+    const inc = readChips($('#mTags')), exc = readChips($('#mExcl'));
+    const both = inc.filter(t => exc.includes(t));
+    $('#mTagHint').textContent = (inc.length ? 'Joins trips with any of these tags' : 'No tags: goes on every trip') +
+      (exc.length ? `, except trips tagged ${exc.join(' or ')}.` : '.') +
+      (both.length ? ` “${both.join('”, “')}” is both a tag and an exclusion — exclusion wins.` : '');
   });
   function readQty() {
     const md = sheetBody.querySelector('input[name=qm]:checked').value;
@@ -1408,7 +1434,7 @@ function tagsSheet() {
         ${work.map((t, k) => `
           <div class="editrow">
             <input data-k="${k}" value="${esc(t.name)}" autocapitalize="none">
-            <span class="muted" style="font-size:13px">${t.orig ? S.items.filter(i => i.tags.includes(t.orig)).length : 0}</span>
+            <span class="muted" style="font-size:13px">${t.orig ? S.items.filter(i => i.tags.includes(t.orig) || (i.excl || []).includes(t.orig)).length : 0}</span>
             <button type="button" class="icon del" data-sact="del" data-k="${k}" aria-label="Delete">✕</button>
           </div>`).join('')}
       </div>
@@ -1435,7 +1461,10 @@ function tagsSheet() {
       if ($('#newTag').value.trim()) { const v = $('#newTag').value.trim().toLowerCase(); if (!work.some(t => t.name === v)) work.push({ orig: null, name: v }); }
       const map = {}; work.forEach(t => { if (t.orig) map[t.orig] = t.name.trim().toLowerCase() || t.orig; });
       const fix = arr => [...new Set(arr.filter(x => x in map).map(x => map[x]))];
-      S.items.forEach(i => i.tags = fix(i.tags));
+      S.items.forEach(i => {
+        i.tags = fix(i.tags);
+        if (i.excl) { i.excl = fix(i.excl); if (!i.excl.length) delete i.excl; }
+      });
       S.trips.forEach(t => t.tags = fix(t.tags));
       S.tags = [...new Set(work.map(t => t.name.trim().toLowerCase()).filter(Boolean))];
       if (ui.filter && ui.filter !== '_always') ui.filter = map[ui.filter] && S.tags.includes(map[ui.filter]) ? map[ui.filter] : null;
@@ -1480,6 +1509,7 @@ const actions = {
   bulkMove: bulkMoveSheet,
   moveItem: el => moveItem(el.dataset.id, +el.dataset.dir),
   moveTop: el => moveTop(el.dataset.id),
+  moveBottom: el => moveBottom(el.dataset.id),
   editMaster: el => { const m = masterById(el.dataset.id); m && masterSheet(m); },
   editCats: catsSheet,
   editTags: tagsSheet,
