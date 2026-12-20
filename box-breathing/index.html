@@ -443,21 +443,6 @@
   @keyframes cpDrift2 { to { transform: translate(-35vw, 35vh) scale(0.85); } }
   @keyframes cpDrift3 { to { transform: translate(25vw, -30vh) scale(1.15); } }
 
-  .cp-sun {
-    position: absolute;
-    left: 50%;
-    bottom: 34vh;
-    width: 62vmin;
-    height: 31vmin;
-    transform: translateX(-50%);
-    border-radius: 31vmin 31vmin 0 0;
-    /* stripes: dark bands painted over the lower half of the sun */
-    background:
-      repeating-linear-gradient(180deg, transparent 0 9px, #07020f 9px 14px) 0 100% / 100% 55% no-repeat,
-      linear-gradient(180deg, #ffd23f 0%, #ff7a3d 35%, #ff2ec8 75%, #8b5cff 100%);
-    opacity: 0.8;
-    filter: drop-shadow(0 0 40px rgba(255,46,200,0.6));
-  }
   .cp-floor {
     position: absolute;
     left: -50%;
@@ -714,7 +699,6 @@
       <div class="cp-blob b1"></div>
       <div class="cp-blob b2"></div>
       <div class="cp-blob b3"></div>
-      <div class="cp-sun"></div>
       <div class="cp-floor"><div class="cp-plane"></div></div>
       <div class="cp-scan"></div>
       <div class="cp-vignette"></div>
