@@ -884,12 +884,16 @@ function viewTrip(t) {
 
 /* Master-list modes (not saved): normal, 'select' for bulk tag/category changes, 'reorder'. */
 let mmode = null;
+const MASTER_UI = '_master';   // key in ui.collapsed for the master list (the rest are trip ids)
 const selected = new Set();
 
 function viewMaster() {
   const f = mmode === 'reorder' ? null : ui.filter;   // reordering always shows every item
   const visible = S.items.filter(m => f === null ? true : f === '_always' ? !m.tags.length : m.tags.includes(f));
   const groups = groupItems(visible);
+  const shown = groups.filter(g => g.id !== '_other' || g.items.length).filter(g => !mmode || g.items.length);
+  const col = ui.collapsed[MASTER_UI] || {};
+  const allCol = shown.length && shown.every(g => col[g.id]);
   const filterChip = (val, label) => `<button class="chip${f === val ? ' on' : ''}" data-act="setFilter" data-val="${val === null ? '' : esc(val)}">${esc(label)}</button>`;
   return `
   <header class="bar">
@@ -902,17 +906,21 @@ function viewMaster() {
   </div>` : ''}
   <div class="modebar">
     ${mmode
-      ? `<span class="hint" style="margin:0;align-self:center">${mmode === 'select' ? 'Tap items to select them.' : '↑ ↓ move one step, ⤒ ⤓ jump to the top or bottom of the category. Trips follow this order.'}</span>
-         <span class="spacer"></span><button class="chip on" data-act="setMode" data-mode="">Done</button>`
+      ? `<button class="chip on" data-act="setMode" data-mode="">Done</button>`
       : `<button class="chip" data-act="setMode" data-mode="select">Select</button>
          <button class="chip" data-act="setMode" data-mode="reorder">Reorder</button>`}
+    <span class="spacer"></span>
+    ${shown.length ? `<button class="chip" data-act="collapseAll" data-val="${allCol ? '' : '1'}">${allCol ? 'Expand all' : 'Collapse all'}</button>` : ''}
   </div>
-  ${!mmode ? '<p class="hint">Untagged items go on every trip. Tagged items join trips that share at least one tag.</p>' : ''}
-  ${groups.filter(g => g.id !== '_other' || g.items.length).filter(g => !mmode || g.items.length).map(g => {
+  <p class="hint">${mmode === 'select' ? 'Tap items to select them.'
+    : mmode === 'reorder' ? '↑ ↓ move one step, ⤒ ⤓ jump to the top or bottom of the category. Trips follow this order.'
+    : 'Untagged items go on every trip. Tagged items join trips that share at least one tag. Tap a category name to collapse it.'}</p>
+  ${shown.map(g => {
     const allSel = g.items.length && g.items.every(m => selected.has(m.id));
     return `
-    <section class="cat">
-      <div class="cathead"><span class="grow">${esc(g.name)}</span><span>${g.items.length}</span>
+    <section class="cat${col[g.id] ? ' collapsed' : ''}">
+      <div class="cathead" role="button" tabindex="0" data-act="toggleCat" data-cat="${g.id}">
+        <span class="caret">▼</span><span class="grow">${esc(g.name)}</span><span>${g.items.length}</span>
         ${mmode === 'select' ? `<button class="catsel" data-act="selCat" data-cat="${g.id}">${allSel ? 'None' : 'All'}</button>` : ''}</div>
       <div class="group">
         ${mmode === 'reorder' ? g.items.map((m, k) => `
@@ -1516,8 +1524,8 @@ const actions = {
   newTrip: () => tripSheet(null),
   tripMenu: () => { const t = currentTrip(); t && tripMenu(t); },
   toggleCat: el => {
-    const t = currentTrip(); if (!t) return;
-    const c = ui.collapsed[t.id] = ui.collapsed[t.id] || {};
+    const t = currentTrip(); const key = t ? t.id : location.hash.startsWith('#/master') ? MASTER_UI : null; if (!key) return;
+    const c = ui.collapsed[key] = ui.collapsed[key] || {};
     c[el.dataset.cat] = !c[el.dataset.cat]; saveUI(); render();
   },
   togglePacked: el => {
@@ -1529,6 +1537,10 @@ const actions = {
   promote: el => { const t = currentTrip(); const i = t?.items.find(x => x.id === el.dataset.id); i && promote(t, i); },
   addTripItemSheet: () => { const t = currentTrip(); t && addTripItemSheet(t); },
   setFilter: el => { ui.filter = el.dataset.val === '' ? null : el.dataset.val; saveUI(); render(); },
+  collapseAll: el => {
+    ui.collapsed[MASTER_UI] = el.dataset.val ? Object.fromEntries([...S.categories.map(c => c.id), '_other'].map(id => [id, true])) : {};
+    saveUI(); render();
+  },
   setMode: el => { mmode = el.dataset.mode || null; selected.clear(); render(); },
   toggleSel: el => { const id = el.dataset.id; selected.has(id) ? selected.delete(id) : selected.add(id); render(); },
   selCat: el => {
