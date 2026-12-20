@@ -1015,10 +1015,13 @@ const ARMS = [V.C_BL, V.C_TR];
 }
 
 /* ---------------- STEP 13 — fold each side point in half lengthwise: the legs ---------------- */
-const STRIP_W = 0.08;                     // half width of the leg strips
+// Half width of the leg strips: the widest corners of the folded side points are ARM_Y
+// from the centre line, so creases at half that bring them exactly onto it.
+const STRIP_W = ARM_Y / 2;
 {
   const st = step({
     title: 'Narrow the side points into strips',
+    fullLift: true,   // the flaps keep their stack height while they stand, clear of the front petal
     instruction: 'On each folded side point, fold the top edge down and the bottom edge up so they meet near the horizontal centre line. Each side becomes a narrow strip: these are the front legs.',
     camera: cam([0, -2.2, 2.6], [0, 0.25, 0.05]),
   });
