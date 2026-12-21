@@ -198,6 +198,18 @@ textarea.in{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:
 .dlgbox{width:100%;max-width:320px;background:#fff;border:var(--b);box-shadow:8px 8px 0 #000;text-align:center;animation:pop .14s ease-out}
 @keyframes pop{from{transform:translate(-6px,-6px)}to{transform:none}}
 .dlgmsg{padding:20px 18px 18px;font-size:16px;line-height:1.4;white-space:pre-line}
+.dlgbox.wide{max-width:440px;max-height:calc(100dvh - 48px);display:flex;flex-direction:column}
+.dlgextra{overflow:auto;-webkit-overflow-scrolling:touch;text-align:left;border-top:var(--b);padding:4px 14px 12px;font-size:14px;line-height:1.35;flex:1;min-height:0}
+.dlgextra:empty{display:none}
+.dlgextra h4{margin:12px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+.dlgextra ul{margin:0;padding:0;list-style:none}
+.dlgextra li{padding:4px 0;border-bottom:1px solid #0002}
+.dlgextra li:last-child{border-bottom:0}
+.dlgextra .sub{display:block;padding-left:12px;color:#333}
+.dlgextra .none{padding:12px 0;color:#333}
+.who{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.04em;padding:0 4px;margin-right:6px;border:1.5px solid #000;vertical-align:1px}
+.who.d{background:var(--blue)}
+.who.a{background:var(--yellow)}
 .dlgbtns{display:flex;border-top:var(--b)}
 .dlgbtns button{flex:1;padding:13px;font-size:17px;font-weight:700;text-align:center}
 .dlgbtns button+button{border-left:var(--b)}
@@ -227,6 +239,7 @@ textarea.in{min-height:120px;font-family:ui-monospace,Menlo,monospace;font-size:
 <div id="dlg" role="alertdialog" aria-modal="true">
   <div class="dlgbox">
     <div class="dlgmsg" id="dlgMsg"></div>
+    <div class="dlgextra" id="dlgExtra"></div>
     <div class="dlgbtns"><button id="dlgCancel" type="button">Cancel</button><button id="dlgOk" class="ok" type="button">OK</button></div>
   </div>
 </div>
@@ -539,10 +552,12 @@ function newFromMaster(t) {
 }
 /* In-page confirm/alert. Native confirm()/alert() are blocked in sandboxed
    frames (returning false silently) and unreliable in iOS home-screen apps. */
-function ask(msg, { ok = 'OK', danger = false, cancel = true, cancelLabel = 'Cancel' } = {}) {
+function ask(msg, { ok = 'OK', danger = false, cancel = true, cancelLabel = 'Cancel', html = '' } = {}) {
   return new Promise(resolve => {
     const dlg = $('#dlg'), okB = $('#dlgOk'), noB = $('#dlgCancel');
     $('#dlgMsg').textContent = msg;
+    $('#dlgExtra').innerHTML = html; $('#dlgExtra').scrollTop = 0;
+    $('.dlgbox').classList.toggle('wide', !!html);
     okB.textContent = ok;
     okB.classList.toggle('danger', danger);
     noB.style.display = cancel ? '' : 'none';
@@ -640,12 +655,113 @@ function adopt(row) {
   S = migrate(row.data); sync.at = row.updated_at; sync.dirty = false; sync.uid = user.id;
   writeLocal(); saveSync(); setCloud('synced'); render();
 }
+/* ---------- differences between two versions of the list (shown when they conflict) ----------
+   Things are matched by id, then by name for anything left over (a list started separately on
+   another device has different ids). Returns [{title, lines:[html]}], only non-empty sections. */
+function listDiff(dev, acc) {
+  const D = '<span class="who d">DEVICE</span>', A = '<span class="who a">ACCOUNT</span>';
+  const both = (a, b) => `<span class="sub">${D}${esc(a)}</span><span class="sub">${A}${esc(b)}</span>`;
+  const pair = (xs, ys, key) => {           // → {pairs:[[x,y]], onlyX, onlyY}
+    const byId = new Map(ys.map(y => [y.id, y])), used = new Set(), pairs = [], restX = [];
+    xs.forEach(x => { const y = byId.get(x.id); if (y) { pairs.push([x, y]); used.add(y); } else restX.push(x); });
+    const onlyX = [];
+    restX.forEach(x => { const y = ys.find(y => !used.has(y) && key(y) === key(x)); if (y) { pairs.push([x, y]); used.add(y); } else onlyX.push(x); });
+    return { pairs, onlyX, onlyY: ys.filter(y => !used.has(y)) };
+  };
+  const norm = v => String(v || '').trim().toLowerCase();
+  const list = a => (a || []).length ? a.join(', ') : 'none';
+  const same = (a, b) => [...(a || [])].sort().join('\n') === [...(b || [])].sort().join('\n');
+  const cn = (d, id) => d.categories.find(c => c.id === id)?.name || 'Other';
+  const qty = q => qtyLabel(q) || 'no quantity';
+  const sections = [];
+  const add = (title, lines) => lines.length && sections.push({ title, lines });
+
+  // categories
+  const cats = pair(dev.categories, acc.categories, c => norm(c.name)), cl = [];
+  cats.onlyX.forEach(c => cl.push(`${D}${esc(c.name)}`));
+  cats.onlyY.forEach(c => cl.push(`${A}${esc(c.name)}`));
+  cats.pairs.forEach(([x, y]) => x.name !== y.name && cl.push(`Renamed${both(x.name, y.name)}`));
+  const ord = (xs, ys) => { const ids = new Set(ys); const a = xs.filter(i => ids.has(i)); const sb = new Set(xs); const b = ys.filter(i => sb.has(i)); return a.join() !== b.join(); };
+  const cmap = new Map(cats.pairs.map(([x, y]) => [y.id, x.id]));   // account cat id → device cat id
+  if (ord(dev.categories.map(c => c.id), acc.categories.map(c => cmap.get(c.id) || c.id))) cl.push('Category order differs');
+  const dmap = new Map(cats.pairs.map(([x, y]) => [x.id, y.id]));   // device cat id → account cat id
+  // Same category = the matched pair (so a renamed category doesn't flag every item in it).
+  const sameCat = (dc, ac) => dmap.has(dc) ? dmap.get(dc) === ac : cn(dev, dc) === cn(acc, ac);
+  add('Categories', cl);
+
+  // tags
+  const tl = [];
+  dev.tags.filter(t => !acc.tags.includes(t)).forEach(t => tl.push(`${D}${esc(t)}`));
+  acc.tags.filter(t => !dev.tags.includes(t)).forEach(t => tl.push(`${A}${esc(t)}`));
+  (dev.xtags || []).filter(t => !(acc.xtags || []).includes(t)).forEach(t => tl.push(`${D}✕ ${esc(t)} (exclusion)`));
+  (acc.xtags || []).filter(t => !(dev.xtags || []).includes(t)).forEach(t => tl.push(`${A}✕ ${esc(t)} (exclusion)`));
+  add('Tags', tl);
+
+  // master items
+  const its = pair(dev.items, acc.items, m => norm(m.name)), ml = [];
+  its.onlyX.forEach(m => ml.push(`${D}${esc(m.name)} <span class="muted">(${esc(cn(dev, m.cat))})</span>`));
+  its.onlyY.forEach(m => ml.push(`${A}${esc(m.name)} <span class="muted">(${esc(cn(acc, m.cat))})</span>`));
+  its.pairs.forEach(([x, y]) => {
+    const ch = [];
+    if (x.name !== y.name) ch.push(['name', x.name, y.name]);
+    if (!sameCat(x.cat, y.cat)) ch.push(['category', cn(dev, x.cat), cn(acc, y.cat)]);
+    if (!same(x.tags, y.tags)) ch.push(['tags', list(x.tags), list(y.tags)]);
+    if (!same(x.excl, y.excl)) ch.push(['exclusions', list(x.excl), list(y.excl)]);
+    if (qty(x.qty) !== qty(y.qty)) ch.push(['quantity', qty(x.qty), qty(y.qty)]);
+    ch.forEach(([f, a, b]) => ml.push(`${esc(x.name)} — ${f}${both(a, b)}`));
+  });
+  const imap = new Map(its.pairs.map(([x, y]) => [y.id, x.id]));
+  const reordered = dev.categories.filter(c => {
+    const ac = dmap.get(c.id); if (!ac) return false;
+    return ord(dev.items.filter(m => m.cat === c.id).map(m => m.id), acc.items.filter(m => m.cat === ac).map(m => imap.get(m.id) || m.id));
+  });
+  reordered.forEach(c => ml.push(`Item order differs in ${esc(c.name)}`));
+  add('Master list', ml);
+
+  // trips
+  const trs = pair(dev.trips, acc.trips, t => norm(t.name)), tr = [];
+  trs.onlyX.forEach(t => tr.push(`${D}${esc(t.name)} <span class="muted">(${t.items.length} items)</span>`));
+  trs.onlyY.forEach(t => tr.push(`${A}${esc(t.name)} <span class="muted">(${t.items.length} items)</span>`));
+  add('Trips', tr);
+  trs.pairs.forEach(([x, y]) => {
+    const l = [];
+    if (x.name !== y.name) l.push(`Name${both(x.name, y.name)}`);
+    if ((x.start || '') !== (y.start || '')) l.push(`Start date${both(x.start || 'none', y.start || 'none')}`);
+    if (x.nights !== y.nights) l.push(`Nights${both(x.nights, y.nights)}`);
+    if (!same(x.tags, y.tags)) l.push(`Tags${both(list(x.tags), list(y.tags))}`);
+    if (!same(x.excl, y.excl)) l.push(`Exclusions${both(list(x.excl), list(y.excl))}`);
+    const ti = pair(x.items, y.items, i => norm(i.name));
+    ti.onlyX.forEach(i => l.push(`${D}${esc(i.name)}`));
+    ti.onlyY.forEach(i => l.push(`${A}${esc(i.name)}`));
+    const pk = [], upk = [];
+    ti.pairs.forEach(([a, b]) => {
+      if (a.name !== b.name) l.push(`Item renamed${both(a.name, b.name)}`);
+      if ((a.qty || 0) !== (b.qty || 0)) l.push(`${esc(a.name)} — quantity${both(a.qty || 'none', b.qty || 'none')}`);
+      if (!sameCat(a.cat, b.cat)) l.push(`${esc(a.name)} — category${both(cn(dev, a.cat), cn(acc, b.cat))}`);
+      if (!!a.packed !== !!b.packed) (a.packed ? pk : upk).push(a.name);
+    });
+    if (pk.length) l.push(`Packed on this device only<span class="sub">${esc(pk.join(', '))}</span>`);
+    if (upk.length) l.push(`Packed in the account only<span class="sub">${esc(upk.join(', '))}</span>`);
+    add(`Trip: ${x.name}`, l);
+  });
+  return sections;
+}
+function diffHtml(dev, acc) {
+  let secs;
+  try { secs = listDiff(dev, acc); } catch { return ''; }
+  if (!secs.length) return '<p class="none">No differences in items, trips, tags or categories. Either choice gives you the same list.</p>';
+  const MAX = 40;
+  return `<h4 style="margin-top:10px">Differences</h4>` + secs.map(s => `<h4>${esc(s.title)}</h4><ul>${
+    s.lines.slice(0, MAX).map(l => `<li>${l}</li>`).join('')}${s.lines.length > MAX ? `<li class="muted">…and ${s.lines.length - MAX} more</li>` : ''}</ul>`).join('');
+}
 async function resolveConflict(row) {
-  const sizes = valid(row.data) ? `\n\nAccount: ${sizeOf(row.data)}\nThis device: ${sizeOf(S)}` : '';
+  const ok = valid(row.data);
+  const sizes = ok ? `\n\nAccount: ${sizeOf(row.data)}\nThis device: ${sizeOf(S)}` : '';
+  const acc = ok ? migrate(JSON.parse(JSON.stringify(row.data))) : null;
   const keepCloud = await ask((sync.at
       ? 'Your list was changed on another device and on this one since the last sync. Which version do you want to keep? The other one is replaced.'
       : 'This device already has a list, and your account has one too. Which do you want to keep? The other one is replaced.') + sizes,
-    { ok: 'Keep account’s list', cancelLabel: 'Keep this device’s' });
+    { ok: 'Keep account’s list', cancelLabel: 'Keep this device’s', html: acc ? diffHtml(S, acc) : '' });
   if (keepCloud) return adopt(row);
   sync.at = row.updated_at; sync.uid = user.id; saveSync();
   return push();
