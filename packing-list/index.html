@@ -401,6 +401,20 @@ function valid(d) {
 }
 /* Older data stored "1 per X nights" as {per}. Convert to "X per night" as {rate}. */
 function migrate(d) {
+  // Exclusions made while both kinds shared one tag list: give them their own list.
+  // Trips that carried such a tag get it as an exclusion; a tag no item uses as a
+  // normal tag leaves the normal list. Behaviour stays exactly the same.
+  if (!Array.isArray(d.xtags)) {
+    const used = [...new Set(d.items.flatMap(m => m.excl || []))];
+    d.xtags = used;
+    used.forEach(x => {
+      d.trips.forEach(t => { if (t.tags.includes(x)) t.excl = [...new Set([...(t.excl || []), x])]; });
+      if (!d.items.some(m => m.tags.includes(x))) {
+        d.tags = d.tags.filter(t => t !== x);
+        d.trips.forEach(t => { t.tags = t.tags.filter(y => y !== x); });
+      }
+    });
+  }
   d.items.forEach(m => {
     const q = m.qty;
     if (q && q.mode === 'nights' && q.rate == null) { q.rate = 1 / Math.max(1, q.per || 1); delete q.per; }
@@ -443,10 +457,14 @@ const catById = id => S.categories.find(c => c.id === id);
 const catName = id => catById(id)?.name || 'Other';
 const tripById = id => S.trips.find(t => t.id === id);
 const masterById = id => S.items.find(i => i.id === id);
-/* An item goes on a trip when it has no tags or shares one with the trip,
-   unless the trip has one of the item's exclusion tags (exclusion wins). */
-const excluded = (m, tags) => (m.excl || []).some(t => tags.includes(t));
-const matches = (m, tags) => !excluded(m, tags) && (!m.tags.length || m.tags.some(t => tags.includes(t)));
+/* Two separate tag lists:
+   - tags (S.tags): an item goes on a trip when it has none, or shares one with the trip
+   - exclusion tags (S.xtags): an item is left off a trip that selected one of its
+     exclusion tags, even if its tags match (exclusion wins). */
+const xtags = () => S.xtags || [];
+const excluded = (m, excl) => (m.excl || []).some(x => (excl || []).includes(x));
+const included = (m, tags) => !m.tags.length || m.tags.some(t => tags.includes(t));
+const matches = (m, tags, excl) => included(m, tags) && !excluded(m, excl);
 
 function computeQty(r, nights) {
   if (!r || r.mode === 'none') return null;
@@ -496,7 +514,7 @@ function propagate(m) {
   let trips = 0;
   S.trips.forEach(t => {
     let changed = false;
-    const fits = matches(m, t.tags);
+    const fits = matches(m, t.tags, t.excl);
     const linked = t.items.filter(i => i.src === m.id);
     if (!fits) {
       const before = t.items.length;
@@ -517,7 +535,7 @@ function propagate(m) {
 }
 function newFromMaster(t) {
   const removed = t.removed || [];
-  return S.items.filter(m => matches(m, t.tags) && !t.items.some(i => i.src === m.id) && !removed.includes(m.id));
+  return S.items.filter(m => matches(m, t.tags, t.excl) && !t.items.some(i => i.src === m.id) && !removed.includes(m.id));
 }
 /* In-page confirm/alert. Native confirm()/alert() are blocked in sandboxed
    frames (returning false silently) and unreliable in iOS home-screen apps. */
@@ -545,7 +563,7 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
 }
 const catOptions = sel => S.categories.map(c => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
-const tagChips = (sel = []) => S.tags.map(t => `<button type="button" class="chip${sel.includes(t) ? ' on' : ''}" data-chip="${esc(t)}">${esc(t)}</button>`).join('');
+const tagChips = (sel = [], pool = S.tags) => pool.map(t => `<button type="button" class="chip${sel.includes(t) ? ' on' : ''}" data-chip="${esc(t)}">${esc(t)}</button>`).join('');
 const readChips = root => [...root.querySelectorAll('.chip.on[data-chip]')].map(c => c.dataset.chip);
 
 /* ================= cloud sync (Supabase) =================
@@ -829,7 +847,7 @@ function viewTrip(t) {
     <button class="side r" data-act="tripMenu" aria-label="Trip options">⋯</button>
   </header>
   <div class="tripmeta">${esc(tripMeta(t))}</div>
-  <div class="tagline">${t.tags.length ? t.tags.map(x => `<span class="tag">${esc(x)}</span>`).join('') : '<span class="tag always">always items only</span>'}</div>
+  <div class="tagline">${t.tags.length ? t.tags.map(x => `<span class="tag">${esc(x)}</span>`).join('') : '<span class="tag always">always items only</span>'}${(t.excl || []).map(x => `<span class="tag excl">✕ ${esc(x)}</span>`).join('')}</div>
   <div class="bigprog"><div class="pbar"><i style="width:${p.pct}%"></i></div><span class="count">${p.done}/${p.total}</span></div>
   ${groups.map(g => {
     const d = g.items.filter(i => i.packed).length, n = g.items.length;
@@ -866,12 +884,16 @@ function viewTrip(t) {
 
 /* Master-list modes (not saved): normal, 'select' for bulk tag/category changes, 'reorder'. */
 let mmode = null;
+const MASTER_UI = '_master';   // key in ui.collapsed for the master list (the rest are trip ids)
 const selected = new Set();
 
 function viewMaster() {
   const f = mmode === 'reorder' ? null : ui.filter;   // reordering always shows every item
   const visible = S.items.filter(m => f === null ? true : f === '_always' ? !m.tags.length : m.tags.includes(f));
   const groups = groupItems(visible);
+  const shown = groups.filter(g => g.id !== '_other' || g.items.length).filter(g => !mmode || g.items.length);
+  const col = ui.collapsed[MASTER_UI] || {};
+  const allCol = shown.length && shown.every(g => col[g.id]);
   const filterChip = (val, label) => `<button class="chip${f === val ? ' on' : ''}" data-act="setFilter" data-val="${val === null ? '' : esc(val)}">${esc(label)}</button>`;
   return `
   <header class="bar">
@@ -884,17 +906,21 @@ function viewMaster() {
   </div>` : ''}
   <div class="modebar">
     ${mmode
-      ? `<span class="hint" style="margin:0;align-self:center">${mmode === 'select' ? 'Tap items to select them.' : '↑ ↓ move one step, ⤒ ⤓ jump to the top or bottom of the category. Trips follow this order.'}</span>
-         <span class="spacer"></span><button class="chip on" data-act="setMode" data-mode="">Done</button>`
+      ? `<button class="chip on" data-act="setMode" data-mode="">Done</button>`
       : `<button class="chip" data-act="setMode" data-mode="select">Select</button>
          <button class="chip" data-act="setMode" data-mode="reorder">Reorder</button>`}
+    <span class="spacer"></span>
+    ${shown.length ? `<button class="chip" data-act="collapseAll" data-val="${allCol ? '' : '1'}">${allCol ? 'Expand all' : 'Collapse all'}</button>` : ''}
   </div>
-  ${!mmode ? '<p class="hint">Untagged items go on every trip. Tagged items join trips that share at least one tag.</p>' : ''}
-  ${groups.filter(g => g.id !== '_other' || g.items.length).filter(g => !mmode || g.items.length).map(g => {
+  <p class="hint">${mmode === 'select' ? 'Tap items to select them.'
+    : mmode === 'reorder' ? '↑ ↓ move one step, ⤒ ⤓ jump to the top or bottom of the category. Trips follow this order.'
+    : 'Untagged items go on every trip. Tagged items join trips that share at least one tag. Tap a category name to collapse it.'}</p>
+  ${shown.map(g => {
     const allSel = g.items.length && g.items.every(m => selected.has(m.id));
     return `
-    <section class="cat">
-      <div class="cathead"><span class="grow">${esc(g.name)}</span><span>${g.items.length}</span>
+    <section class="cat${col[g.id] ? ' collapsed' : ''}">
+      <div class="cathead" role="button" tabindex="0" data-act="toggleCat" data-cat="${g.id}">
+        <span class="caret">▼</span><span class="grow">${esc(g.name)}</span><span>${g.items.length}</span>
         ${mmode === 'select' ? `<button class="catsel" data-act="selCat" data-cat="${g.id}">${allSel ? 'None' : 'All'}</button>` : ''}</div>
       <div class="group">
         ${mmode === 'reorder' ? g.items.map((m, k) => `
@@ -935,6 +961,7 @@ function viewMaster() {
   <div class="group">
     <button class="row" style="width:100%" data-act="editCats"><div class="grow">Edit categories</div><span class="muted">${S.categories.length}</span><span class="chev">›</span></button>
     <button class="row" style="width:100%" data-act="editTags"><div class="grow">Edit tags</div><span class="muted">${S.tags.length}</span><span class="chev">›</span></button>
+    <button class="row" style="width:100%" data-act="editXtags"><div class="grow">Edit exclusion tags</div><span class="muted">${xtags().length}</span><span class="chev">›</span></button>
   </div>`}`;
 }
 
@@ -1115,7 +1142,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg')
 /* ---------- trip form (new / edit) ---------- */
 function tripSheet(t) {
   const isNew = !t;
-  const d = t || { name: '', start: '', nights: 3, tags: [] };
+  const d = t || { name: '', start: '', nights: 3, tags: [], excl: [] };
   openSheet(isNew ? 'New trip' : 'Edit trip', `
     <form>
       <label class="field"><span>Trip name</span><input class="in" id="tName" value="${esc(d.name)}" placeholder="e.g. Cancún – March" autocapitalize="words"></label>
@@ -1127,7 +1154,8 @@ function tripSheet(t) {
           <button type="button" data-step="1" data-target="#tNights">+</button>
         </div>
       </div>
-      <div class="field"><span>Tags — what kind of trip?</span><div class="chips">${tagChips(d.tags)}</div></div>
+      <div class="field"><span>Tags — what kind of trip?</span><div class="chips" id="tTags">${tagChips(d.tags)}</div></div>
+      ${xtags().length ? `<div class="field"><span>Exclusions — leave off items marked</span><div class="chips" id="tExcl">${tagChips(d.excl || [], xtags())}</div></div>` : '<div id="tExcl"></div>'}
       <div class="preview" id="tPreview"></div>
       <button class="btn primary mt" type="button" data-sact="save">${isNew ? 'Create trip' : 'Save'}</button>
     </form>`, {
@@ -1135,25 +1163,27 @@ function tripSheet(t) {
       const name = $('#tName').value.trim() || 'Untitled trip';
       const start = $('#tStart').value;
       const nights = Math.max(0, parseInt($('#tNights').value, 10) || 0);
-      const tags = readChips(sheetBody);
+      const tags = readChips($('#tTags')), excl = readChips($('#tExcl'));
       if (isNew) {
         const trip = { id: uid(), name, start, nights, tags, removed: [], created: Date.now(), items: [] };
-        trip.items = S.items.filter(m => matches(m, tags)).map(m => buildItem(m, nights));
+        if (excl.length) trip.excl = excl;
+        trip.items = S.items.filter(m => matches(m, tags, excl)).map(m => buildItem(m, nights));
         S.trips.push(trip); save(); closeSheet();
         location.hash = '#/trip/' + trip.id;
         return;
       }
       // edit existing
       const nightsChanged = nights !== t.nights;
-      const toAdd = S.items.filter(m => matches(m, tags) && !t.items.some(i => i.src === m.id) && !(t.removed || []).includes(m.id));
+      const toAdd = S.items.filter(m => matches(m, tags, excl) && !t.items.some(i => i.src === m.id) && !(t.removed || []).includes(m.id));
       const toRemove = t.items.filter(i => {
         if (!i.src || i.packed) return false;
         const m = masterById(i.src);
-        return m && !matches(m, tags);
+        return m && !matches(m, tags, excl);
       });
       if ((toAdd.length || toRemove.length) &&
           !(await ask(`Tag change will add ${toAdd.length} item${toAdd.length === 1 ? '' : 's'} and remove ${toRemove.length} unpacked item${toRemove.length === 1 ? '' : 's'}. Continue?`, { ok: 'Continue' }))) return;
       Object.assign(t, { name, start, nights, tags });
+      if (excl.length) t.excl = excl; else delete t.excl;
       t.items = t.items.filter(i => !toRemove.includes(i));
       toAdd.forEach(m => t.items.push(buildItem(m, nights)));
       if (nightsChanged) {
@@ -1166,9 +1196,9 @@ function tripSheet(t) {
       save(); closeSheet(); render();
     }
   }, () => {
-    const tags = readChips(sheetBody);
-    const n = S.items.filter(m => matches(m, tags)).length;
-    const off = S.items.filter(m => excluded(m, tags)).length;
+    const tags = readChips($('#tTags')), excl = readChips($('#tExcl'));
+    const n = S.items.filter(m => matches(m, tags, excl)).length;
+    const off = S.items.filter(m => included(m, tags) && excluded(m, excl)).length;
     const offTxt = off ? ` ${off} left off by exclusions.` : '';
     $('#tPreview').textContent = isNew
       ? `${n} items from your master list will be included.${offTxt}`
@@ -1188,7 +1218,9 @@ function masterSheet(m, opts = {}) {
       <label class="field"><span>Item</span><input class="in" id="mName" value="${esc(d.name)}" autocapitalize="sentences"></label>
       <label class="field"><span>Category</span><select class="in" id="mCat">${catOptions(d.cat)}</select></label>
       <div class="field"><span>Tags</span><div class="chips" id="mTags">${tagChips(d.tags)}</div></div>
-      <div class="field"><span>Exclude — leave off trips tagged</span><div class="chips" id="mExcl">${tagChips(d.excl || [])}</div></div>
+      <div class="field"><span>Exclusions — leave off trips marked</span>${xtags().length
+        ? `<div class="chips" id="mExcl">${tagChips(d.excl || [], xtags())}</div>`
+        : '<div id="mExcl"></div><p class="hint" style="margin:4px 0 0">No exclusion tags yet. Add them under Organize → Exclusion tags.</p>'}</div>
       <div class="preview" id="mTagHint"></div>
       <div class="field"><span>Quantity</span>
         <div class="seg">
@@ -1244,10 +1276,8 @@ function masterSheet(m, opts = {}) {
       ? 'Nights → qty:  ' + [1, 3, 5, 7, 10].map(n => `${n} → ${computeQty(r, n)}`).join('  ·  ')
       : '';
     const inc = readChips($('#mTags')), exc = readChips($('#mExcl'));
-    const both = inc.filter(t => exc.includes(t));
     $('#mTagHint').textContent = (inc.length ? 'Joins trips with any of these tags' : 'No tags: goes on every trip') +
-      (exc.length ? `, except trips tagged ${exc.join(' or ')}.` : '.') +
-      (both.length ? ` “${both.join('”, “')}” is both a tag and an exclusion — exclusion wins.` : '');
+      (exc.length ? `, except trips marked ${exc.join(' or ')}.` : '.');
   });
   function readQty() {
     const md = sheetBody.querySelector('input[name=qm]:checked').value;
@@ -1426,20 +1456,25 @@ function catsSheet() {
 }
 
 /* ---------- tag editor ---------- */
-function tagsSheet() {
-  let work = S.tags.map(t => ({ orig: t, name: t }));
+/* One manager for both lists. excl=true edits exclusion tags (S.xtags, item.excl, trip.excl). */
+function tagsSheet(excl) {
+  const pool = excl ? xtags() : S.tags;
+  const uses = (i, t) => excl ? (i.excl || []).includes(t) : i.tags.includes(t);
+  let work = pool.map(t => ({ orig: t, name: t }));
   const draw = () => {
     sheetBody.innerHTML = `
       <div class="group">
         ${work.map((t, k) => `
           <div class="editrow">
             <input data-k="${k}" value="${esc(t.name)}" autocapitalize="none">
-            <span class="muted" style="font-size:13px">${t.orig ? S.items.filter(i => i.tags.includes(t.orig) || (i.excl || []).includes(t.orig)).length : 0}</span>
+            <span class="muted" style="font-size:13px">${t.orig ? S.items.filter(i => uses(i, t.orig)).length : 0}</span>
             <button type="button" class="icon del" data-sact="del" data-k="${k}" aria-label="Delete">✕</button>
           </div>`).join('')}
       </div>
-      <div class="group mt"><form class="addrow"><input id="newTag" placeholder="New tag (e.g. camping, kids)" autocapitalize="none" enterkeyhint="done"></form></div>
-      <p class="hint">Number = master items using the tag. Renaming updates items and trips.</p>
+      <div class="group mt"><form class="addrow"><input id="newTag" placeholder="${excl ? 'New exclusion tag (e.g. hotel, car)' : 'New tag (e.g. camping, kids)'}" autocapitalize="none" enterkeyhint="done"></form></div>
+      <p class="hint">${excl
+        ? 'Exclusion tags leave items off a trip. Mark items with them in the master list, then pick them when creating a trip. Number = master items marked.'
+        : 'Number = master items using the tag.'} Renaming updates items and trips.</p>
       <button class="btn primary mt" type="button" data-sact="save">Save</button>`;
   };
   const sync = () => sheetBody.querySelectorAll('.editrow input').forEach(inp => { work[inp.dataset.k].name = inp.value; });
@@ -1447,10 +1482,10 @@ function tagsSheet() {
     const v = $('#newTag').value.trim().toLowerCase(); if (!v) return;
     sync(); if (!work.some(t => t.name === v)) work.push({ orig: null, name: v }); draw(); $('#newTag').focus();
   };
-  openSheet('Tags', '', {
+  openSheet(excl ? 'Exclusion tags' : 'Tags', '', {
     del: async b => {
       sync(); const k = +b.dataset.k; const t = work[k];
-      if (t.orig) {
+      if (t.orig && !excl) {
         const solo = S.items.filter(i => i.tags.length === 1 && i.tags[0] === t.orig).length;
         if (solo && !(await ask(`${solo} item${solo === 1 ? '' : 's'} only use “${t.orig}”. Removing the tag makes ${solo === 1 ? 'it an Always item' : 'them Always items'} (packed on every trip). Continue?`, { ok: 'Remove tag', danger: true }))) return;
       }
@@ -1461,12 +1496,18 @@ function tagsSheet() {
       if ($('#newTag').value.trim()) { const v = $('#newTag').value.trim().toLowerCase(); if (!work.some(t => t.name === v)) work.push({ orig: null, name: v }); }
       const map = {}; work.forEach(t => { if (t.orig) map[t.orig] = t.name.trim().toLowerCase() || t.orig; });
       const fix = arr => [...new Set(arr.filter(x => x in map).map(x => map[x]))];
-      S.items.forEach(i => {
-        i.tags = fix(i.tags);
-        if (i.excl) { i.excl = fix(i.excl); if (!i.excl.length) delete i.excl; }
-      });
+      const names = [...new Set(work.map(t => t.name.trim().toLowerCase()).filter(Boolean))];
+      if (excl) {
+        // items/trips lose exclusions that were deleted; renamed ones follow
+        S.items.forEach(i => { if (i.excl) { i.excl = fix(i.excl); if (!i.excl.length) delete i.excl; } });
+        S.trips.forEach(t => { if (t.excl) { t.excl = fix(t.excl); if (!t.excl.length) delete t.excl; } });
+        S.xtags = names;
+        save(); closeSheet(); render();
+        return;
+      }
+      S.items.forEach(i => { i.tags = fix(i.tags); });
       S.trips.forEach(t => t.tags = fix(t.tags));
-      S.tags = [...new Set(work.map(t => t.name.trim().toLowerCase()).filter(Boolean))];
+      S.tags = names;
       if (ui.filter && ui.filter !== '_always') ui.filter = map[ui.filter] && S.tags.includes(map[ui.filter]) ? map[ui.filter] : null;
       save(); saveUI(); closeSheet(); render();
     }
@@ -1483,8 +1524,8 @@ const actions = {
   newTrip: () => tripSheet(null),
   tripMenu: () => { const t = currentTrip(); t && tripMenu(t); },
   toggleCat: el => {
-    const t = currentTrip(); if (!t) return;
-    const c = ui.collapsed[t.id] = ui.collapsed[t.id] || {};
+    const t = currentTrip(); const key = t ? t.id : location.hash.startsWith('#/master') ? MASTER_UI : null; if (!key) return;
+    const c = ui.collapsed[key] = ui.collapsed[key] || {};
     c[el.dataset.cat] = !c[el.dataset.cat]; saveUI(); render();
   },
   togglePacked: el => {
@@ -1496,6 +1537,10 @@ const actions = {
   promote: el => { const t = currentTrip(); const i = t?.items.find(x => x.id === el.dataset.id); i && promote(t, i); },
   addTripItemSheet: () => { const t = currentTrip(); t && addTripItemSheet(t); },
   setFilter: el => { ui.filter = el.dataset.val === '' ? null : el.dataset.val; saveUI(); render(); },
+  collapseAll: el => {
+    ui.collapsed[MASTER_UI] = el.dataset.val ? Object.fromEntries([...S.categories.map(c => c.id), '_other'].map(id => [id, true])) : {};
+    saveUI(); render();
+  },
   setMode: el => { mmode = el.dataset.mode || null; selected.clear(); render(); },
   toggleSel: el => { const id = el.dataset.id; selected.has(id) ? selected.delete(id) : selected.add(id); render(); },
   selCat: el => {
@@ -1512,7 +1557,8 @@ const actions = {
   moveBottom: el => moveBottom(el.dataset.id),
   editMaster: el => { const m = masterById(el.dataset.id); m && masterSheet(m); },
   editCats: catsSheet,
-  editTags: tagsSheet,
+  editTags: () => tagsSheet(false),
+  editXtags: () => tagsSheet(true),
   exportFile: () => {
     const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
