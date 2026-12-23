@@ -1160,7 +1160,7 @@ let HALF_UP = null, S16 = null, LV16 = null;   // S16/LV16: the model at the end
 // folded in half while it is open (19), and it closes again while both points turn down
 // inside, each half of a point turning about its own crease line (20).
 // The layers keep their draped heights (corner offsets carried with each face) all through.
-const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
+const HIND_X = -0.5, HEAD_X = 0.3;        // where the creases leave the back (the hind leg ends even with the front legs)
 {
   const st = step({
     hidden: true,
