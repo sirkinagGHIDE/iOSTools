@@ -1075,18 +1075,20 @@ const isOFace = (() => { const bs = new Set(baseFaces.map((f, i) => (f.includes(
   hingeKF(st, [{ list, pa, pb, angle }], { kf: { duration: 1.4 }, levels: compactLevels(stackFold(T, facesOf(list)), T) });
   exposedColors(S, levels, 'middle point down');
 }
-let HALF_UP = null;                      // vertices of the upper half once folded in half (step 17)
+let HALF_UP = null, S16 = null, LV16 = null;   // S16/LV16: the model at the end of step 16                      // vertices of the upper half once folded in half (step 17)
 /* ---------------- STEP 17 — fold in half, legs inside, and lay it on its side ---------------- */
 // The legs' folded side faces the table, so the halves fold down, away from the viewer:
 // the middle rises while they close (the model ends standing on its legs), then it tips
 // over onto its side and turns so the legs point down and the head (the top point) right.
 {
   const st = step({
+    hidden: true,   // computed only for the geometry the later steps start from; not shown
     title: 'Fold in half, legs inside',
     instruction: 'Fold the model in half along its length, folding both halves down and away from you so the legs end up inside. Lay it on its side and turn it so the legs point down: the long point on the right will be the head and trunk, the point on the left the hind leg.',
     camera: cam([1.7, -2.0, 1.6], [0, 0.3, 0.2]),
   });
   const S0 = S, lv0 = levels.slice();
+  S16 = S; LV16 = levels.slice();
   const right = S0.map((p, v) => v).filter(v => S0[v][0] > 1e-7), left = S0.map((p, v) => v).filter(v => S0[v][0] < -1e-7);
   const fR = facesOf(right), fL = facesOf(left), isR = allFaces().map(f => fR.includes(f));
   HALF_UP = new Set(right);
@@ -1161,6 +1163,7 @@ let HALF_UP = null;                      // vertices of the upper half once fold
 const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
 {
   const st = step({
+    hidden: true,
     title: 'Open the model',
     instruction: 'Open the model out flat again, inside up. The legs lie across the middle as one band.',
     camera: cam([0.5, -2.3, 2.3], [0, 0.35, 0.1]),
@@ -1233,14 +1236,38 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
   // line it folds on (from the back down to the K point), so its hind half simply turns
   // over about that line onto its head half.
   const st19 = step({
-    title: 'Fold the legs in half',
+    title: 'Turn over and fold the legs in half',
     fullLift: true,   // the turning half keeps its stack height while it stands
-    instruction: 'Fold the band of legs in half along its length, folding the half on the hind-leg side over onto the half on the head side. Each leg is now half as wide.',
+    instruction: 'Turn the model over and around so the legs lie across the middle as one band. Fold the band in half along its length, folding the half on the hind-leg side over onto the half on the head side. Each leg is now half as wide.',
     camera: cam([0.5, -2.0, 2.2], [0, 0.45, 0.05]),
   });
-  // it starts from the open model as a flat stack, with the drape step 18 ended on (no motion)
-  { const kf = positionsKF(st19, Topen, { kf: { duration: 0.05, noSettle: true }, levels: lvOpen });
-    kf.corners = allFaces().map(f => [f, ...hO[f].map(x => Math.round((x - lvOpen[f]) * 100) / 100 || 0)]); }
+  let lvOpenF = null;
+  // Turn over from the end of step 16 into the open position. A turn over followed by a
+  // quarter turn is one half turn about a level axis at 45 degrees: find that axis.
+  {
+    const v0 = 0, P = S16[v0], Q = Topen[v0], c = mul(add(P, Q), 0.5);
+    let u = [0, 0, 0];
+    S16.forEach((p, v) => { const d = sub(p, P), e = sub(Topen[v], Q); u = add(u, mul(add(d, e), Math.sign(dot(add(d, e), u)) || 1)); });
+    u = norm([u[0], u[1], 0]);
+    const g = sub(Topen[v0], rotate(P, c, u, Math.PI));     // the slide along the way (step 17 recentred the model)
+    const err = Math.max(...S16.map((p, v) => len(sub(add(rotate(p, c, u, Math.PI), g), Topen[v]))));
+    console.log(`turn over: axis ${u.map(x => x.toFixed(3))}, slide ${g.map(x => x.toFixed(3))}, fit ${err.toExponential(1)}`);
+    if (err > 1e-6) throw new Error(`turn over: the open model is not a half turn of step 16 (${err})`);
+    // the open model's layers are step 16's, turned over, so the stack keeps its order all through
+    const lo16 = Math.min(...LV16), hi16 = Math.max(...LV16);
+    lvOpenF = LV16.map(l => lo16 + hi16 - l);
+    // The stack turns as plain layers (no sag): a draped stack carried round rigidly, or blended
+    // into another drape, lets thin parts pass through each other while it stands on edge.
+    const h16 = LV16.map((l, f) => faces[f].map(() => l)), z16 = (lo16 + hi16) / 2;
+    const NF = 12, far = S16.reduce((a, p, v) => (dot(sub(p, c), cross([0, 0, 1], u)) > dot(sub(S16[a], c), cross([0, 0, 1], u)) ? v : a), 0);
+    for (let i = 1; i <= NF; i++) {
+      const a = Math.PI * i / NF, T = S16.map(p => add(rotate(p, c, u, a), mul(g, i / NF)));
+      kfWith(st19, T, local(S16, h16, z16),
+        { duration: 1.6 / NF, ...(i > 1 ? { chain: true } : { arrows: [{ from: far, axisPoints: [c.map(round), add(c, u).map(round)], angle: 180 }] }) });
+    }
+  }
+  // it starts from the turned-over model as a flat stack (no motion)
+  positionsKF(st19, Topen, { kf: { duration: 0.05, noSettle: true }, levels: lvOpenF });
   const legF = allFaces().filter(f => legFacesOf(V.C_BL)(f) || legFacesOf(V.C_TR)(f));
   const moved = legF.filter(f => faceCentroid(S, f)[0] < -1e-7);
   const legList = vertsOf(moved).filter(v => S[v][0] < -1e-7);
@@ -1552,7 +1579,7 @@ for (let pass = 1; ; pass++) {
     if (pass > 20) throw new Error('too many passes');
   }
 }
-const { steps, assign } = run;
+const steps = run.steps.filter(st => !st.hidden), { assign } = run;
 
 /* ---------------- emit ---------------- */
 // A crease mark given on a base edge that later creases split becomes its pieces.
@@ -1586,7 +1613,7 @@ const model = {
     edges_vertices: edges,
     edges_assignment: assign,
   },
-  steps: steps.map(({ result, _levelsBefore, _ops, _op, ...s }) => s),
+  steps: steps.map(({ result, _levelsBefore, _ops, _op, hidden, ...s }) => s),
 };
 model.steps.forEach(st => st.keyframes.forEach(kf => { delete kf.noSettle; }));
 const json = JSON.stringify(model);
