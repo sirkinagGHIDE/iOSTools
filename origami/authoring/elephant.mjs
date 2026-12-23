@@ -1240,10 +1240,17 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
   const N1 = 11;
   const footV = [...HALF_UP].reduce((a, v) => (S0[v][1] < S0[a][1] ? v : a));      // a foot of the upper half
   const upArrow = { from: footV, axis: [V.C_TL, V.C_BR], angle: upAngle(S0[footV], S0[V.C_TL], S0[V.C_BR], 170) };
+  // The open model is a flat state of its own: draped afresh, so the thin parts that sagged
+  // while closed lie on the table again instead of tilting up with their half.
+  const upF = allFaces().filter(f => isUp[f]);
+  const Topen = S0.map((p, v) => (upV.includes(v) ? Rp(p, 180) : p.slice()));
+  const lvOpen = seamLevels(compactLevels(stackFold(Topen, upF), Topen), Topen);
+  const hO = drape(Topen, lvOpen);
+  const mix = (a, b, u) => allFaces().map(f => a[f].map((x, j) => x + (b[f][j] - x) * u));
   for (let i = 1; i <= N1; i++) {
     const phi = 180 * i / N1, T = S0.map((p, v) => (upV.includes(v) ? Rp(p, phi) : p.slice()));
     const zr = zmS + (zh - zmS) * smooth((phi - 60) / 120), c = smooth(phi / 30) * (1 - smooth((phi - 120) / 60));
-    kfWith(T, local(S0, apart(hS, zr, c, []), zr), { duration: 1.6 / N1, ...(i > 1 ? { chain: true } : { arrows: [upArrow] }) });
+    kfWith(T, mix(local(S0, apart(hS, zr, c, []), zr), local(Topen, hO, zr), smooth((phi - 90) / 90)), { duration: 1.6 / N1, ...(i > 1 ? { chain: true } : { arrows: [upArrow] }) });
   }
   // (2) close while both points turn down inside
   const PHI = [180, 177, 172, 165, 156, 145, 132, 118, 103, 88, 73, 58, 44, 31, 19, 8];
@@ -1279,7 +1286,7 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
     // While the points turn, every layer of the body stays on its half's side of the plane
     // the halves meet on (thin parts that sagged across it lie on it), and the turning
     // pieces of the points pass between the halves with no offset.
-    const oS = local(S0, apart(hS, zr, 1 - open, []), zr), oE = local(Tend, apart(hE, zr, 1 - open, tipAll), zr);
+    const oS = mix(local(S0, apart(hS, zr, 1 - open, []), zr), local(Topen, hO, zr), open), oE = local(Tend, apart(hE, zr, 1 - open, tipAll), zr);
     // the turning pieces of the two halves of a point meet between the halves: no offset there
     const k = 1 - smooth(w / 0.3) * smooth((1 - w) / 0.3);
     const o = allFaces().map(f => oS[f].map((x, j) => (x + (oE[f][j] - x) * w) * (tipAll.includes(f) ? k : 1)));
