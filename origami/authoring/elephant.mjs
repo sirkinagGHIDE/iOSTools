@@ -157,7 +157,7 @@ class Restart extends Error {}
 // Corner levels (settleCorners, as in the spider): from this step on (1-based), the flat
 // keyframe states get per-corner levels so faces tilt a little (at most MAX_TILT) and rest
 // on what is really under them, instead of each lying flat at its highest point.
-const SETTLE_FROM = 17, MAX_TILT = 5, RAMP_TILT = 60, GRAVITY = 0.01;
+const SETTLE_FROM = 17, MAX_TILT = 5, RAMP_TILT = 60, GRAVITY = 0.01, TOP_W = 3;   // TOP_W: weight on the topmost corner, so crease ties do not inflate the stack
 const LAYER = +fs.readFileSync(path.join(HERE, '..', 'index.html'), 'utf8').match(/const LAYER_EPS = ([0-9.]+);/)[1];
 
 function main() {
@@ -1061,6 +1061,7 @@ const isOFace = (() => { const bs = new Set(baseFaces.map((f, i) => (f.includes(
 {
   const st = step({
     title: 'Turn over, fold the middle point down',
+    fullLift: true,   // the point keeps its stack height while it stands, clear of the layers under it
     instruction: 'Turn the model over. Fold the point of the triangle in the middle down so its tip touches the horizontal centre line, between the legs.',
     camera: cam([0, -2.2, 2.6], [0, 0.25, 0.05]),
   });
@@ -1074,6 +1075,7 @@ const isOFace = (() => { const bs = new Set(baseFaces.map((f, i) => (f.includes(
   hingeKF(st, [{ list, pa, pb, angle }], { kf: { duration: 1.4 }, levels: compactLevels(stackFold(T, facesOf(list)), T) });
   exposedColors(S, levels, 'middle point down');
 }
+let HALF_UP = null;                      // vertices of the upper half once folded in half (step 17)
 /* ---------------- STEP 17 — fold in half, legs inside, and lay it on its side ---------------- */
 // The legs' folded side faces the table, so the halves fold down, away from the viewer:
 // the middle rises while they close (the model ends standing on its legs), then it tips
@@ -1087,6 +1089,7 @@ const isOFace = (() => { const bs = new Set(baseFaces.map((f, i) => (f.includes(
   const S0 = S, lv0 = levels.slice();
   const right = S0.map((p, v) => v).filter(v => S0[v][0] > 1e-7), left = S0.map((p, v) => v).filter(v => S0[v][0] < -1e-7);
   const fR = facesOf(right), fL = facesOf(left), isR = allFaces().map(f => fR.includes(f));
+  HALF_UP = new Set(right);
   const GAP = LAYER;
   const rotY = (p, ang) => [p[0] * Math.cos(ang) + p[2] * Math.sin(ang), p[1], -p[0] * Math.sin(ang) + p[2] * Math.cos(ang)];
   const reach = Math.max(...S0.map(p => Math.abs(p[0])));
@@ -1147,6 +1150,147 @@ const isOFace = (() => { const bs = new Set(baseFaces.map((f, i) => (f.includes(
   const xs = S.map(p => p[0]), ys = S.map(p => p[1]);
   const c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, 0];
   hingeKF(st, [{ list: S.map((p, v) => v), pa: c, pb: add(c, [0, 0, 1]), angle: -90, arrow: false }], { kf: { duration: 1.2 } });
+}
+/* ---------------- STEP 18 — reverse fold the head and the hind leg down ---------------- */
+// Both points hang from the back (the fold of step 17). An inside reverse fold of a closed
+// two-sided point is not possible with rigid paper (its two crease lines coincide, so the
+// point could only fold outside as one piece): the model opens flat, and closes again while
+// both points turn down inside, each half of a point turning about its own crease line.
+// The layers keep their draped heights (corner offsets carried with each face) all through.
+const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
+{
+  const st = step({
+    title: 'Reverse fold the head and the hind leg',
+    instruction: 'Open the model. Push the right point down inside along a crease from the back at 45 degrees, and the left point the same way, then close the model again. The right point hangs down as the head and trunk, the left one as the hind leg.',
+    camera: cam([0.5, -2.3, 2.3], [0, 0.35, 0.1]),
+  });
+  const yS = S[V.C_TL][1];
+  const PTS = [[V.C_TL, HIND_X, [-1, -1], 'HIND'], [V.C_BR, HEAD_X, [1, -1], 'HEAD']].map(([C, xp, dd, name]) => {
+    const Ld = [dd[0] / R2, dd[1] / R2], P0 = [xp, yS];
+    requireCut(name, { faces: legFacesOf(C), line: { p: P0, d: Ld } });
+    return { C, Ld, P0, name };
+  });
+  const S0 = S, lv0 = levels.slice(), GAP = LAYER;
+  const isUp = allFaces().map(f => faces[f].some(v => HALF_UP.has(v)));
+  const upV = vertsOf(allFaces().filter(f => isUp[f]));
+  const axA = [0, yS, 0], axK = [1, 0, 0];
+  const Rp = (p, phi) => rotate(p, axA, axK, -phi * DEG);      // the upper half, opened by phi
+  const Rd = (d, phi) => rotate(d, [0, 0, 0], axK, -phi * DEG);
+  // Per point: tip pieces of each half, the crease vertex on the back, the end layers.
+  const lvEnd = lv0.slice(), tipAll = [];
+  for (const pt of PTS) {
+    const { C, Ld, P0 } = pt, a3 = [Ld[0], Ld[1], 0];
+    const sideOf = p => Math.sign(cross2(Ld, sub2(p, P0)));
+    const tipSide = sideOf(S0[C]);
+    const pf = allFaces().filter(legFacesOf(C));
+    const tip = pf.filter(f => sideOf(faceCentroid(S0, f)) === tipSide), fixed = pf.filter(f => !tip.includes(f));
+    const onL = v => Math.abs(cross2(Ld, sub2(S0[v], P0))) < 1e-6;
+    const tipUp = vertsOf(tip.filter(f => isUp[f])).filter(v => v !== C && !onL(v));
+    const tipLo = vertsOf(tip.filter(f => !isUp[f])).filter(v => v !== C && !onL(v));
+    if (tipUp.some(v => tipLo.includes(v))) throw new Error(`${pt.name}: a tip vertex is in both halves`);
+    const Pin = vertsOf(tip).find(v => xyEq(S0[v], P0) && faces.some((fv, f) => isUp[f] && fv.includes(v)) && faces.some((fv, f) => !isUp[f] && fv.includes(v)));
+    const Qlo = vertsOf(tip.filter(f => !isUp[f])).find(v => onL(v) && !xyEq(S0[v], P0));
+    if (Pin === undefined || Qlo === undefined) throw new Error(`${pt.name}: crease vertices not found`);
+    const d0 = norm(sub(S0[C], S0[Pin])), rl = len(sub(S0[C], S0[Pin]));
+    // the point goes between the inner layers of the point, each half's stack reversed
+    const hi = Math.min(...fixed.filter(f => isUp[f]).map(f => lv0[f])), lo = Math.max(...fixed.filter(f => !isUp[f]).map(f => lv0[f]));
+    const tT = tip.filter(f => isUp[f]).sort((a, b) => lv0[a] - lv0[b]), tB = tip.filter(f => !isUp[f]).sort((a, b) => lv0[b] - lv0[a]);
+    const dl = (hi - lo) / (tT.length + tB.length + 1);
+    tT.forEach((f, k) => { lvEnd[f] = hi - (k + 1) * dl; });
+    tB.forEach((f, k) => { lvEnd[f] = lo + (k + 1) * dl; });
+    Object.assign(pt, { a3, tip, tipUp, tipLo, Pin, Qlo, d0, rl, c: dot(a3, d0), onL });
+    tipAll.push(...tip);
+  }
+  // Draped heights (layers) of the closed model now and after the fold; the hinge sits in
+  // the middle of the thickness, so both halves rest on the table when the model is open.
+  const drape = (T, L) => { const probe = { kf: {}, T, levels: L };
+    settleCorners([probe], faces, edges, edgeFaces, new Set(), faceNormal, renderPieces(faces, []), new Map());
+    const d = new Map((probe.kf.corners || []).map(([f, ...c]) => [f, c]));
+    return allFaces().map(f => faces[f].map((_, j) => L[f] + (d.get(f)?.[j] ?? 0))); };
+  // The hinge plane, in layers: where the halves meet while the model is closed or the points
+  // turn (so each point pivots between the halves), mid-thickness when it lies open (so both
+  // halves rest on the table).
+  const hS = drape(S0, lv0), zh = Math.max(...hS.flat()) / 2;
+  const meet = (h, skip) => { const body = allFaces().filter(f => !skip.includes(f));
+    return (Math.max(...body.filter(f => !isUp[f]).flatMap(f => h[f])) + Math.min(...body.filter(f => isUp[f]).flatMap(f => h[f]))) / 2; };
+  const zmS = meet(hS, []);
+  const smooth = u => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); };
+  // offset of each corner along its face's own normal, from the hinge plane zr
+  const local = (T, h, zr) => allFaces().map(f => { const nz = faceNormal(T, f)[2] >= 0 ? 1 : -1; return h[f].map(x => (x - zr) * nz); });
+  // Heights with each half moved off the plane zr (weight c), as a whole, so its layers keep
+  // their order: thin parts that sagged across the plane while flat must not stick into the
+  // other half while the halves stand apart. Faces in skip stay as they are.
+  const apart = (h, zr, c, skip) => {
+    const body = allFaces().filter(f => !skip.includes(f));
+    const up = Math.max(0, zr - Math.min(...body.filter(f => isUp[f]).flatMap(f => h[f]))) * c;
+    const dn = Math.max(0, Math.max(...body.filter(f => !isUp[f]).flatMap(f => h[f])) - zr) * c;
+    return allFaces().map(f => (skip.includes(f) ? h[f] : h[f].map(x => x + (isUp[f] ? up : -dn))));
+  };
+  const zeroSig = () => new Array(nF).fill(0);
+  // Keyframe with corner offsets o (face-local, layers), lifted onto the table.
+  const kfWith = (T, o, kfOpts) => {
+    let lowZ = Infinity;
+    allFaces().forEach(f => { const nz = faceNormal(T, f)[2]; faces[f].forEach((v, j) => { lowZ = Math.min(lowZ, T[v][2] + o[f][j] * nz * GAP); }); });
+    const T2 = T.map(p => [p[0], p[1], p[2] - lowZ]);
+    const kf = positionsKF(st, T2, { kf: { noSettle: true, ...kfOpts }, sigma: zeroSig });
+    kf.corners = allFaces().map(f => { const sg = faceNormal(T2, f)[2] >= 0 ? 1 : -1; return [f, ...o[f].map(x => Math.round(x * sg * 100) / 100 || 0)]; });
+    return kf;
+  };
+  // (1) open: the upper half turns up and over about the back
+  const N1 = 11;
+  const footV = [...HALF_UP].reduce((a, v) => (S0[v][1] < S0[a][1] ? v : a));      // a foot of the upper half
+  const upArrow = { from: footV, axis: [V.C_TL, V.C_BR], angle: upAngle(S0[footV], S0[V.C_TL], S0[V.C_BR], 170) };
+  for (let i = 1; i <= N1; i++) {
+    const phi = 180 * i / N1, T = S0.map((p, v) => (upV.includes(v) ? Rp(p, phi) : p.slice()));
+    const zr = zmS + (zh - zmS) * smooth((phi - 60) / 120), c = smooth(phi / 30) * (1 - smooth((phi - 120) / 60));
+    kfWith(T, local(S0, apart(hS, zr, c, []), zr), { duration: 1.6 / N1, ...(i > 1 ? { chain: true } : { arrows: [upArrow] }) });
+  }
+  // (2) close while both points turn down inside
+  const PHI = [180, 177, 172, 165, 156, 145, 132, 118, 103, 88, 73, 58, 44, 31, 19, 8];
+  const phis = PHI.slice(1).flatMap((p, i) => [(p + PHI[i]) / 2, p]).slice(1);
+  const stateAt = phi => {
+    const T = S0.map((p, v) => (upV.includes(v) ? Rp(p, phi) : p.slice()));
+    for (const pt of PTS) {
+      const { a3, d0, c, rl, Pin, C } = pt, b3 = Rd(a3, phi), g = dot(a3, b3), ab = cross(a3, b3);
+      const x = c / (1 + g), z = Math.sqrt(Math.max(0, 1 - 2 * c * c / (1 + g))) / len(ab);
+      const base = mul(add(a3, b3), x), cand = [add(base, mul(ab, z)), sub(base, mul(ab, z))];
+      const d = len(sub(cand[0], d0)) >= len(sub(cand[1], d0)) ? cand[0] : cand[1];
+      const A4 = angleAbout(a3, d0, d), A1 = angleAbout(b3, Rd(d0, phi), d);
+      pt.tipLo.forEach(v => { T[v] = rotate(S0[v], S0[Pin], a3, A4); });
+      pt.tipUp.forEach(v => { T[v] = rotate(Rp(S0[v], phi), S0[Pin], b3, A1); });
+      T[C] = add(S0[Pin], mul(d, rl));
+      pt.dLast = d;
+    }
+    return T;
+  };
+  const states = phis.map(stateAt);
+  const Tend = clone(S0);
+  for (const pt of PTS) {
+    [...pt.tipUp, ...pt.tipLo, pt.C].forEach(v => { Tend[v] = reflectIn(S0[v], S0[pt.Pin], pt.a3); });
+    const dEnd = norm(sub(Tend[pt.C], S0[pt.Pin]));
+    console.log(`${pt.name}: last sampled tip direction is ${(Math.acos(Math.min(1, dot(pt.dLast, dEnd))) / DEG).toFixed(1)} deg from the flat result`);
+  }
+  const lvFinal = seamLevels(physLevels(states.at(-1), Tend, lvEnd, states.slice(Math.ceil(states.length / 3) - 1)), Tend);
+  const hE = drape(Tend, lvFinal), zmE = meet(hE, tipAll);
+  const arrows = PTS.map(pt => ({ from: pt.C, axis: [pt.Pin, pt.Qlo], angle: upAngle(S0[pt.C], S0[pt.Pin], S0[pt.Qlo], 170) }));
+  states.forEach((T, i) => {
+    const w = (i + 1) / (states.length + 1), phi = phis[i], open = smooth((phi - 120) / 60);
+    const zr = zmE + (zh - zmE) * open;
+    // While the points turn, every layer of the body stays on its half's side of the plane
+    // the halves meet on (thin parts that sagged across it lie on it), and the turning
+    // pieces of the points pass between the halves with no offset.
+    const oS = local(S0, apart(hS, zr, 1 - open, []), zr), oE = local(Tend, apart(hE, zr, 1 - open, tipAll), zr);
+    // the turning pieces of the two halves of a point meet between the halves: no offset there
+    const k = 1 - smooth(w / 0.3) * smooth((1 - w) / 0.3);
+    const o = allFaces().map(f => oS[f].map((x, j) => (x + (oE[f][j] - x) * w) * (tipAll.includes(f) ? k : 1)));
+    kfWith(T, o, { duration: 2.6 / states.length, ...(i ? { chain: true } : { arrows }) });
+  });
+  positionsKF(st, Tend, { kf: { duration: 2.6 / states.length, chain: true }, levels: lvFinal });
+  console.log(`reverse folds: draped ${Math.max(...hS.flat()).toFixed(1)} -> ${Math.max(...hE.flat()).toFixed(1)} layers, halves meet at ${zmS.toFixed(1)} / ${zmE.toFixed(1)}, open hinge ${zh.toFixed(1)}`);
+  st.creases = PTS.flatMap(pt => edges.map((_, e) => e)
+    .filter(e => pt.onL(edges[e][0]) && pt.onL(edges[e][1]) && edgeFaces[e].some(f => pt.tip.includes(f)))
+    .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => isUp[f]) ? 'M' : 'V' })));
+  exposedColors(S, levels, 'head and hind leg');
 }
 /* ---------------- checks ---------------- */
 // Outside colors: every face visible from above (nothing higher overlaps it) must show
@@ -1303,7 +1447,8 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
       }
       return out;
     };
-    const lp = ['Minimize', ' obj: ' + ties.map((_, k) => `t${k}`).join(' + ') + ' + ' + allIdx(nC).map(c => `${GRAVITY} h${c}`).join(' + '), 'Subject To'];
+    const lp = ['Minimize', ' obj: ' + ties.map((_, k) => `t${k}`).join(' + ') + ' + ' + allIdx(nC).map(c => `${GRAVITY} h${c}`).join(' + ') + ` + ${TOP_W} hmax`, 'Subject To'];
+    allIdx(nC).forEach(c => lp.push(` m${c}: hmax - h${c} >= 0`));
     const term = (w, c) => `${w >= 0 ? '+' : '-'} ${Math.abs(w).toFixed(9)} h${c}`;
     let r = 0;
     for (let i = 0; i < tri.length; i++) for (let j = i + 1; j < tri.length; j++) {
