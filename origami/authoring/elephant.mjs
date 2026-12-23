@@ -157,7 +157,7 @@ class Restart extends Error {}
 // Corner levels (settleCorners, as in the spider): from this step on (1-based), the flat
 // keyframe states get per-corner levels so faces tilt a little (at most MAX_TILT) and rest
 // on what is really under them, instead of each lying flat at its highest point.
-const SETTLE_FROM = 17, MAX_TILT = 5, RAMP_TILT = 60, GRAVITY = 0.01, TOP_W = 3;   // TOP_W: weight on the topmost corner, so crease ties do not inflate the stack
+const SETTLE_FROM = 17, MAX_TILT = 5, RAMP_TILT = 60, GRAVITY = 0.01, TOP_W = 8;   // TOP_W: weight on the topmost corner, so crease ties do not inflate the stack
 const LAYER = +fs.readFileSync(path.join(HERE, '..', 'index.html'), 'utf8').match(/const LAYER_EPS = ([0-9.]+);/)[1];
 
 function main() {
@@ -1151,17 +1151,18 @@ let HALF_UP = null;                      // vertices of the upper half once fold
   const c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, 0];
   hingeKF(st, [{ list: S.map((p, v) => v), pa: c, pb: add(c, [0, 0, 1]), angle: -90, arrow: false }], { kf: { duration: 1.2 } });
 }
-/* ---------------- STEP 18 — reverse fold the head and the hind leg down ---------------- */
+/* ---------------- STEPS 18-20 — open, fold the legs in half, reverse fold head and hind leg ---------------- */
 // Both points hang from the back (the fold of step 17). An inside reverse fold of a closed
 // two-sided point is not possible with rigid paper (its two crease lines coincide, so the
-// point could only fold outside as one piece): the model opens flat, and closes again while
-// both points turn down inside, each half of a point turning about its own crease line.
+// point could only fold outside as one piece): the model opens flat (18), the legs are
+// folded in half while it is open (19), and it closes again while both points turn down
+// inside, each half of a point turning about its own crease line (20).
 // The layers keep their draped heights (corner offsets carried with each face) all through.
 const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
 {
   const st = step({
-    title: 'Reverse fold the head and the hind leg',
-    instruction: 'Open the model. Push the right point down inside along a crease from the back at 45 degrees, and the left point the same way, then close the model again. The right point hangs down as the head and trunk, the left one as the hind leg.',
+    title: 'Open the model',
+    instruction: 'Open the model out flat again, inside up. The legs lie across the middle as one band.',
     camera: cam([0.5, -2.3, 2.3], [0, 0.35, 0.1]),
   });
   const yS = S[V.C_TL][1];
@@ -1170,12 +1171,100 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
     requireCut(name, { faces: legFacesOf(C), line: { p: P0, d: Ld } });
     return { C, Ld, P0, name };
   });
-  const S0 = S, lv0 = levels.slice(), GAP = LAYER;
+  let S0 = S, lv0 = levels.slice();
+  const GAP = LAYER;
   const isUp = allFaces().map(f => faces[f].some(v => HALF_UP.has(v)));
-  const upV = vertsOf(allFaces().filter(f => isUp[f]));
+  const upV = vertsOf(allFaces().filter(f => isUp[f])), upF = allFaces().filter(f => isUp[f]);
   const axA = [0, yS, 0], axK = [1, 0, 0];
   const Rp = (p, phi) => rotate(p, axA, axK, -phi * DEG);      // the upper half, opened by phi
   const Rd = (d, phi) => rotate(d, [0, 0, 0], axK, -phi * DEG);
+  // Draped heights (layers) of the closed model now and after the fold; the hinge sits in
+  // the middle of the thickness, so both halves rest on the table when the model is open.
+  const drape = (T, L) => { const probe = { kf: {}, T, levels: L };
+    settleCorners([probe], faces, edges, edgeFaces, new Set(), faceNormal, renderPieces(faces, []), new Map());
+    const d = new Map((probe.kf.corners || []).map(([f, ...c]) => [f, c]));
+    return allFaces().map(f => faces[f].map((_, j) => L[f] + (d.get(f)?.[j] ?? 0))); };
+  // The hinge plane, in layers: where the halves meet while the model is closed or the points
+  // turn (so each point pivots between the halves), mid-thickness when it lies open (so both
+  // halves rest on the table).
+  let hS = drape(S0, lv0), zh = Math.max(...hS.flat()) / 2;
+  const meet = (h, skip) => { const body = allFaces().filter(f => !skip.includes(f));
+    return (Math.max(...body.filter(f => !isUp[f]).flatMap(f => h[f])) + Math.min(...body.filter(f => isUp[f]).flatMap(f => h[f]))) / 2; };
+  let zmS = meet(hS, []);
+  const smooth = u => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); };
+  // offset of each corner along its face's own normal, from the hinge plane zr
+  const local = (T, h, zr) => allFaces().map(f => { const nz = faceNormal(T, f)[2] >= 0 ? 1 : -1; return h[f].map(x => (x - zr) * nz); });
+  // Heights with each half moved off the plane zr (weight c), as a whole, so its layers keep
+  // their order: thin parts that sagged across the plane while flat must not stick into the
+  // other half while the halves stand apart. Faces in skip stay as they are.
+  const apart = (h, zr, c, skip) => {
+    const body = allFaces().filter(f => !skip.includes(f));
+    const up = Math.max(0, zr - Math.min(...body.filter(f => isUp[f]).flatMap(f => h[f]))) * c;
+    const dn = Math.max(0, Math.max(...body.filter(f => !isUp[f]).flatMap(f => h[f])) - zr) * c;
+    return allFaces().map(f => (skip.includes(f) ? h[f] : h[f].map(x => x + (isUp[f] ? up : -dn))));
+  };
+  const zeroSig = () => new Array(nF).fill(0);
+  // Keyframe with corner offsets o (face-local, layers), lifted onto the table.
+  const kfWith = (st, T, o, kfOpts) => {
+    let lowZ = Infinity;
+    allFaces().forEach(f => { const nz = faceNormal(T, f)[2]; faces[f].forEach((v, j) => { lowZ = Math.min(lowZ, T[v][2] + o[f][j] * nz * GAP); }); });
+    const T2 = T.map(p => [p[0], p[1], p[2] - lowZ]);
+    const kf = positionsKF(st, T2, { kf: { noSettle: true, ...kfOpts }, sigma: zeroSig });
+    kf.corners = allFaces().map(f => { const sg = faceNormal(T2, f)[2] >= 0 ? 1 : -1; return [f, ...o[f].map(x => Math.round(x * sg * 100) / 100 || 0)]; });
+    return kf;
+  };
+  // (18) open: the upper half turns up and over about the back
+  const N1 = 11;
+  const footV = [...HALF_UP].reduce((a, v) => (S0[v][1] < S0[a][1] ? v : a));      // a foot of the upper half
+  const upArrow = { from: footV, axis: [V.C_TL, V.C_BR], angle: upAngle(S0[footV], S0[V.C_TL], S0[V.C_BR], 170) };
+  // The open model is a flat state of its own: draped afresh, so the thin parts that sagged
+  // while closed lie on the table again instead of tilting up with their half.
+  const Topen = S0.map((p, v) => (upV.includes(v) ? Rp(p, 180) : p.slice()));
+  const lvOpen = seamLevels(compactLevels(stackFold(Topen, upF), Topen), Topen);
+  const hO = drape(Topen, lvOpen);
+  const mix = (a, b, u) => allFaces().map(f => a[f].map((x, j) => x + (b[f][j] - x) * u));
+  for (let i = 1; i <= N1; i++) {
+    const phi = 180 * i / N1, T = S0.map((p, v) => (upV.includes(v) ? Rp(p, phi) : p.slice()));
+    const zr = zmS + (zh - zmS) * smooth((phi - 60) / 120), c = smooth(phi / 30) * (1 - smooth((phi - 120) / 60));
+    kfWith(st, T, mix(local(S0, apart(hS, zr, c, []), zr), local(Topen, hO, zr), smooth((phi - 90) / 90)), { duration: 1.6 / N1, ...(i > 1 ? { chain: true } : { arrows: [upArrow] }) });
+  }
+
+  // (19) fold the legs in half toward the head. Each leg hangs from the body only along the
+  // line it folds on (from the back down to the K point), so its hind half simply turns
+  // over about that line onto its head half.
+  const st19 = step({
+    title: 'Fold the legs in half',
+    fullLift: true,   // the turning half keeps its stack height while it stands
+    instruction: 'Fold the band of legs in half along its length, folding the half on the hind-leg side over onto the half on the head side. Each leg is now half as wide.',
+    camera: cam([0.5, -2.0, 2.2], [0, 0.45, 0.05]),
+  });
+  // it starts from the open model as a flat stack, with the drape step 18 ended on (no motion)
+  { const kf = positionsKF(st19, Topen, { kf: { duration: 0.05, noSettle: true }, levels: lvOpen });
+    kf.corners = allFaces().map(f => [f, ...hO[f].map(x => Math.round((x - lvOpen[f]) * 100) / 100 || 0)]); }
+  const legF = allFaces().filter(f => legFacesOf(V.C_BL)(f) || legFacesOf(V.C_TR)(f));
+  const moved = legF.filter(f => faceCentroid(S, f)[0] < -1e-7);
+  const legList = vertsOf(moved).filter(v => S[v][0] < -1e-7);
+  {
+    const pa = [0, 0, 0], pb = [0, 1, 0], angle = valleyAngle(S, legList, pa, pb, 180);
+    const T = applyHinge(S, legList, pa, pb, angle * DEG);
+    hingeKF(st19, [{ list: legList, pa, pb, angle }], { kf: { duration: 1.6 }, levels: compactLevels(stackFold(T, moved), T) });
+    st19.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => Math.abs(S[v][0]) < 1e-7) && edgeFaces[e].some(f => moved.includes(f)) && edgeFaces[e].some(f => legF.includes(f) && !moved.includes(f)))
+      .map(e => ({ edge: edges[e], type: 'V' }));
+  }
+  exposedColors(S, levels, 'legs in half');
+  const Tlegs = S, lvLegs = levels.slice(), hL = drape(Tlegs, lvLegs);
+  // The closed model with the legs folded: the upper half turned back, its stack reversed on top.
+  S0 = Tlegs.map((p, v) => (upV.includes(v) ? Rp(p, 180) : p.slice()));
+  { const maxLo = Math.max(...allFaces().filter(f => !isUp[f]).map(f => lvLegs[f])), maxUp = Math.max(...upF.map(f => lvLegs[f]));
+    lv0 = seamLevels(compactLevels(allFaces().map(f => (isUp[f] ? maxLo + 1 + maxUp - lvLegs[f] : lvLegs[f])), S0), S0); }
+  hS = drape(S0, lv0); zh = Math.max(...hS.flat()) / 2; zmS = meet(hS, []);
+
+  // (20) close while both points turn down inside
+  const st20 = step({
+    title: 'Reverse fold the head and the hind leg',
+    instruction: 'Push the right point down inside along a crease from the back at 45 degrees, and the left point the same way, while you fold the model in half again. The right point hangs down as the head and trunk, the left one as the hind leg.',
+    camera: cam([0.5, -2.3, 2.3], [0, 0.35, 0.1]),
+  });
   // Per point: tip pieces of each half, the crease vertex on the back, the end layers.
   const lvEnd = lv0.slice(), tipAll = [];
   for (const pt of PTS) {
@@ -1201,57 +1290,8 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
     Object.assign(pt, { a3, tip, tipUp, tipLo, Pin, Qlo, d0, rl, c: dot(a3, d0), onL });
     tipAll.push(...tip);
   }
-  // Draped heights (layers) of the closed model now and after the fold; the hinge sits in
-  // the middle of the thickness, so both halves rest on the table when the model is open.
-  const drape = (T, L) => { const probe = { kf: {}, T, levels: L };
-    settleCorners([probe], faces, edges, edgeFaces, new Set(), faceNormal, renderPieces(faces, []), new Map());
-    const d = new Map((probe.kf.corners || []).map(([f, ...c]) => [f, c]));
-    return allFaces().map(f => faces[f].map((_, j) => L[f] + (d.get(f)?.[j] ?? 0))); };
-  // The hinge plane, in layers: where the halves meet while the model is closed or the points
-  // turn (so each point pivots between the halves), mid-thickness when it lies open (so both
-  // halves rest on the table).
-  const hS = drape(S0, lv0), zh = Math.max(...hS.flat()) / 2;
-  const meet = (h, skip) => { const body = allFaces().filter(f => !skip.includes(f));
-    return (Math.max(...body.filter(f => !isUp[f]).flatMap(f => h[f])) + Math.min(...body.filter(f => isUp[f]).flatMap(f => h[f]))) / 2; };
-  const zmS = meet(hS, []);
-  const smooth = u => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); };
-  // offset of each corner along its face's own normal, from the hinge plane zr
-  const local = (T, h, zr) => allFaces().map(f => { const nz = faceNormal(T, f)[2] >= 0 ? 1 : -1; return h[f].map(x => (x - zr) * nz); });
-  // Heights with each half moved off the plane zr (weight c), as a whole, so its layers keep
-  // their order: thin parts that sagged across the plane while flat must not stick into the
-  // other half while the halves stand apart. Faces in skip stay as they are.
-  const apart = (h, zr, c, skip) => {
-    const body = allFaces().filter(f => !skip.includes(f));
-    const up = Math.max(0, zr - Math.min(...body.filter(f => isUp[f]).flatMap(f => h[f]))) * c;
-    const dn = Math.max(0, Math.max(...body.filter(f => !isUp[f]).flatMap(f => h[f])) - zr) * c;
-    return allFaces().map(f => (skip.includes(f) ? h[f] : h[f].map(x => x + (isUp[f] ? up : -dn))));
-  };
-  const zeroSig = () => new Array(nF).fill(0);
-  // Keyframe with corner offsets o (face-local, layers), lifted onto the table.
-  const kfWith = (T, o, kfOpts) => {
-    let lowZ = Infinity;
-    allFaces().forEach(f => { const nz = faceNormal(T, f)[2]; faces[f].forEach((v, j) => { lowZ = Math.min(lowZ, T[v][2] + o[f][j] * nz * GAP); }); });
-    const T2 = T.map(p => [p[0], p[1], p[2] - lowZ]);
-    const kf = positionsKF(st, T2, { kf: { noSettle: true, ...kfOpts }, sigma: zeroSig });
-    kf.corners = allFaces().map(f => { const sg = faceNormal(T2, f)[2] >= 0 ? 1 : -1; return [f, ...o[f].map(x => Math.round(x * sg * 100) / 100 || 0)]; });
-    return kf;
-  };
-  // (1) open: the upper half turns up and over about the back
-  const N1 = 11;
-  const footV = [...HALF_UP].reduce((a, v) => (S0[v][1] < S0[a][1] ? v : a));      // a foot of the upper half
-  const upArrow = { from: footV, axis: [V.C_TL, V.C_BR], angle: upAngle(S0[footV], S0[V.C_TL], S0[V.C_BR], 170) };
-  // The open model is a flat state of its own: draped afresh, so the thin parts that sagged
-  // while closed lie on the table again instead of tilting up with their half.
-  const upF = allFaces().filter(f => isUp[f]);
-  const Topen = S0.map((p, v) => (upV.includes(v) ? Rp(p, 180) : p.slice()));
-  const lvOpen = seamLevels(compactLevels(stackFold(Topen, upF), Topen), Topen);
-  const hO = drape(Topen, lvOpen);
-  const mix = (a, b, u) => allFaces().map(f => a[f].map((x, j) => x + (b[f][j] - x) * u));
-  for (let i = 1; i <= N1; i++) {
-    const phi = 180 * i / N1, T = S0.map((p, v) => (upV.includes(v) ? Rp(p, phi) : p.slice()));
-    const zr = zmS + (zh - zmS) * smooth((phi - 60) / 120), c = smooth(phi / 30) * (1 - smooth((phi - 120) / 60));
-    kfWith(T, mix(local(S0, apart(hS, zr, c, []), zr), local(Topen, hO, zr), smooth((phi - 90) / 90)), { duration: 1.6 / N1, ...(i > 1 ? { chain: true } : { arrows: [upArrow] }) });
-  }
+  {
+  const st = st20;
   // (2) close while both points turn down inside
   const PHI = [180, 177, 172, 165, 156, 145, 132, 118, 103, 88, 73, 58, 44, 31, 19, 8];
   const phis = PHI.slice(1).flatMap((p, i) => [(p + PHI[i]) / 2, p]).slice(1);
@@ -1286,11 +1326,11 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
     // While the points turn, every layer of the body stays on its half's side of the plane
     // the halves meet on (thin parts that sagged across it lie on it), and the turning
     // pieces of the points pass between the halves with no offset.
-    const oS = mix(local(S0, apart(hS, zr, 1 - open, []), zr), local(Topen, hO, zr), open), oE = local(Tend, apart(hE, zr, 1 - open, tipAll), zr);
+    const oS = mix(local(S0, apart(hS, zr, 1 - open, []), zr), local(Tlegs, hL, zr), open), oE = local(Tend, apart(hE, zr, 1 - open, tipAll), zr);
     // the turning pieces of the two halves of a point meet between the halves: no offset there
     const k = 1 - smooth(w / 0.3) * smooth((1 - w) / 0.3);
     const o = allFaces().map(f => oS[f].map((x, j) => (x + (oE[f][j] - x) * w) * (tipAll.includes(f) ? k : 1)));
-    kfWith(T, o, { duration: 2.6 / states.length, ...(i ? { chain: true } : { arrows }) });
+    kfWith(st, T, o, { duration: 2.6 / states.length, ...(i ? { chain: true } : { arrows }) });
   });
   positionsKF(st, Tend, { kf: { duration: 2.6 / states.length, chain: true }, levels: lvFinal });
   console.log(`reverse folds: draped ${Math.max(...hS.flat()).toFixed(1)} -> ${Math.max(...hE.flat()).toFixed(1)} layers, halves meet at ${zmS.toFixed(1)} / ${zmE.toFixed(1)}, open hinge ${zh.toFixed(1)}`);
@@ -1298,6 +1338,7 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
     .filter(e => pt.onL(edges[e][0]) && pt.onL(edges[e][1]) && edgeFaces[e].some(f => pt.tip.includes(f)))
     .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => isUp[f]) ? 'M' : 'V' })));
   exposedColors(S, levels, 'head and hind leg');
+  }
 }
 /* ---------------- checks ---------------- */
 // Outside colors: every face visible from above (nothing higher overlaps it) must show
