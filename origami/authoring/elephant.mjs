@@ -1347,7 +1347,6 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
   const lvFinal = seamLevels(physLevels(states.at(-1), Tend, lvEnd, states.slice(Math.ceil(states.length / 3) - 1)), Tend);
   const hE = drape(Tend, lvFinal), zmE = meet(hE, tipAll);
   const arrows = PTS.map(pt => ({ from: pt.C, axis: [pt.Pin, pt.Qlo], angle: upAngle(S0[pt.C], S0[pt.Pin], S0[pt.Qlo], 170) }));
-  const closing = [];
   states.forEach((T, i) => {
     const w = (i + 1) / (states.length + 1), phi = phis[i], open = smooth((phi - 120) / 60);
     const zr = zmE + (zh - zmE) * open;
@@ -1359,7 +1358,6 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
     const k = 1 - smooth(w / 0.3) * smooth((1 - w) / 0.3);
     const o = allFaces().map(f => oS[f].map((x, j) => (x + (oE[f][j] - x) * w) * (tipAll.includes(f) ? k : 1)));
     kfWith(st, T, o, { duration: 2.6 / states.length, ...(i ? { chain: true } : { arrows }) });
-    closing.push([T, o]);
   });
   positionsKF(st, Tend, { kf: { duration: 2.6 / states.length, chain: true }, levels: lvFinal });
   console.log(`reverse folds: draped ${Math.max(...hS.flat()).toFixed(1)} -> ${Math.max(...hE.flat()).toFixed(1)} layers, halves meet at ${zmS.toFixed(1)} / ${zmE.toFixed(1)}, open hinge ${zh.toFixed(1)}`);
@@ -1368,17 +1366,21 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
     .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => isUp[f]) ? 'M' : 'V' })));
   exposedColors(S, levels, 'head and hind leg');
 
-  // (21) open the rear back out. With rigid paper the rear can only lie flat as a kite when the
-  // whole model is open (the back is one straight fold, and at each point the four creases
-  // fold together), so this plays the closing backwards: both points come back out flat.
+  // (21) fold the rear over: everything behind the rear point's back edge (the point and the
+  // corner of the body behind it), all layers together, folds forward along that vertical line
+  requireCut('REAR', { faces: f => faces[f].some(v => S[v][0] < HIND_X - 1e-7) && faces[f].some(v => S[v][0] > HIND_X + 1e-7), line: { p: [HIND_X, 0], d: [0, 1] } });
   const st21 = step({
-    title: 'Open the rear out flat',
-    instruction: 'Open the model out flat again along the back. The rear point opens into a kite along its vertical fold, its two halves spread either side; the trunk opens out the same way.',
-    camera: cam([-0.9, -1.2, 2.0], [-0.55, 0.35, 0.0]),
+    title: 'Fold the rear forward',
+    instruction: 'Fold the back point and the corner of the body behind it forward, all layers together, along the vertical line of the point\'s back edge.',
+    camera: cam([-0.3, -1.4, 1.8], [-0.2, 0.3, 0.0]),
   });
-  closing.slice().reverse().forEach(([T, o], i) => kfWith(st21, T, o, { duration: 2.6 / closing.length, ...(i ? { chain: true } : {}) }));
-  positionsKF(st21, Tlegs, { kf: { duration: 2.6 / closing.length, chain: true }, levels: lvLegs });
-  exposedColors(S, levels, 'rear opened');
+  {
+    const list = S.map((p, v) => v).filter(v => S[v][0] < HIND_X - 1e-7), pa = [HIND_X, 0, 0], pb = [HIND_X, 1, 0];
+    const angle = valleyAngle(S, list, pa, pb, 180), T = applyHinge(S, list, pa, pb, angle * DEG), moved = facesOf(list);
+    hingeKF(st21, [{ list, pa, pb, angle }], { kf: { duration: 1.6 }, levels: compactLevels(stackFold(T, moved), T) });
+    st21.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => Math.abs(S[v][0] - HIND_X) < 1e-7) && edgeFaces[e].some(f => moved.includes(f))).map(e => ({ edge: edges[e], type: 'V' }));
+    exposedColors(S, levels, 'rear folded forward');
+  }
   }
 }
 /* ---------------- checks ---------------- */
