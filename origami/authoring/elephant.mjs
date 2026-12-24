@@ -1513,8 +1513,13 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
     const cS = groupCompact(statF), cT = groupCompact(tail), cM = groupCompact(movF);
     const mS = Math.max(...cS.values()), mT = Math.max(...cT.values());
     const LG = allFaces().map(f => (cS.has(f) ? cS.get(f) : cT.has(f) ? mS + 1 + cT.get(f) : mS + mT + 2 + cM.get(f)));
+    // the body that stays put takes the draped heights the held poses show, so it does not swell
+    // while the rear moves; the rear and the tail keep whole-face layer offsets
     const perCorner = L => allFaces().map(f => faces[f].map(() => L[f]));
-    const oO = local(S, perCorner(lvOpen), Math.max(...lvOpen) + 1), oC = local(Tend, perCorner(LG), mS + 1 + mT / 2);
+    const stat = new Set(statF), pick = (d, l) => allFaces().map(f => (stat.has(f) ? d[f] : l[f]));
+    const zO = Math.max(...lvOpen) + 1, zC = mS + 1 + mT / 2;
+    const oO = pick(local(S, drape(S, lvOpen), zO), local(S, perCorner(lvOpen), zO));
+    const oC = pick(local(Tend, drape(Tend, LG), zC), local(Tend, perCorner(LG), zC));
     states.forEach((T, i) => {
       const w = smooth((i + 1) / (states.length + 1));
       const k = 1 - smooth(w / 0.3) * smooth((1 - w) / 0.3);      // the turning tail passes between the halves with no offset
@@ -1643,12 +1648,19 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       const cS = gc(statF), cI = gc([...inner]), cM = gc(movF);
       const mS = Math.max(...cS.values()), mI = Math.max(...cI.values());
       const LG = allFaces().map(f => (cS.has(f) ? cS.get(f) : cI.has(f) ? mS + 1 + cI.get(f) : mS + mI + 2 + cM.get(f)));
-      const perCorner = L => allFaces().map(f => faces[f].map(() => L[f]));
+      const hOh = drape(Topen, lvO), hCh = drape(Tend, LG);
       // open offsets: the trunk's own layers measured from just above themselves (they overlap
       // nothing else there), so the bend and nose faces do not split at their creases as they turn
-      const oOs = local(Topen, perCorner(lvO), Math.max(...lvO) + 1), oOi = local(Topen, perCorner(lvO), Math.max(...[...inner].map(f => lvO[f])) + 1);
+      const perCorner = L => allFaces().map(f => faces[f].map(() => L[f]));
+      const zO = Math.max(...lvO) + 1, zCl = mS + 1 + mI / 2, nextToTrunk = new Set(allFaces().filter(f => !inner.has(f) && faces[f].some(v => [...inner].some(g => faces[g].includes(v))))), stat = new Set(statF);
+      const wD = f => (!stat.has(f) ? 0 : nextToTrunk.has(f) ? 0.25 : 1), mixD = (d, l) => allFaces().map(f => d[f].map((x, j) => x * wD(f) + l[f][j] * (1 - wD(f))));
+      // the body that stays put takes the draped heights the held poses show (the faces joined to the
+      // trunk only a quarter of the way, between the trunk and the rest of the head),
+      // so it does not swell while the head moves; the head and the trunk keep whole-face layer offsets
+      const oOs = mixD(local(Topen, hOh, zO), local(Topen, perCorner(lvO), zO)), oOi = local(Topen, perCorner(lvO), Math.max(...[...inner].map(f => lvO[f])) + 1);
       const oIn = Math.max(...[...inner].flatMap(f => oOi[f].map(Math.abs)));
-      const oO = allFaces().map(f => (inner.has(f) ? oOi[f].map(x => Math.sign(x) * oIn) : oOs[f])), oC = local(Tend, perCorner(LG), mS + 1 + mI / 2);
+      const oO = allFaces().map(f => (inner.has(f) ? oOi[f].map(x => Math.sign(x) * oIn) : oOs[f])), oCd = local(Tend, hCh, zCl), oCl = local(Tend, perCorner(LG), zCl);
+      const oC = mixD(oCd, oCl);
       const Q1v = vertsOf(B).find(v => onL(v, P1) && !mvSet.has(faces.findIndex(fv => fv.includes(v)))) ?? vertsOf(B).find(v => onL(v, P1));
       const arrow = { from: Ct, axis: [vertsOf(B).find(v => xyEq(Sc[v], P1)), Q1v], angle: 170 };
       const sq = Math.min(1, 1 / Math.max(...[...inner].flatMap(f => oC[f].map(Math.abs))));
