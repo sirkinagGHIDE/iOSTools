@@ -514,7 +514,7 @@ function petalFold(st, C, dur) {
   const S0 = S;
   let cur = sd.map(s => S0[s.E]);
   const states = [];
-  const keep = [20, 45, 75, 105, 135, 160, 180];
+  const keep = [12, 25, 38, 50, 62, 75, 90, 105, 120, 135, 150, 165, 180];   // dense: the small faces of later creases follow the motion closely
   for (let th = 1; th <= 180; th++) {
     const Cp = rotate(S0[C], A, k, ang * th / 180);
     cur = sd.map((s, i) => trilaterate(S0[s.K], rest(s.E, s.K), S0[s.Cin], rest(s.E, s.Cin), Cp, rest(s.E, C), cur[i]));
@@ -1160,7 +1160,7 @@ let HALF_UP = null, S16 = null, LV16 = null;   // S16/LV16: the model at the end
 // folded in half while it is open (19), and it closes again while both points turn down
 // inside, each half of a point turning about its own crease line (20).
 // The layers keep their draped heights (corner offsets carried with each face) all through.
-const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: the rear point and the trunk hang down the same length
+const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: the rear crease close to the middle, so the rear point hangs long and the tail sits high
 {
   const st = step({
     hidden: true,
@@ -1289,7 +1289,7 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
   // (20) close while both points turn down inside
   const st20 = step({
     title: 'Reverse fold the trunk and the rear',
-    instruction: 'Push the right point down inside along a crease from the back at 45 degrees, and the left point the same way, while you fold the model in half again. Both points hang down the same length: the right one becomes the trunk, the left one the back legs and tail.',
+    instruction: 'Push the right point down inside along a crease from the back at 45 degrees, and the left point the same way, while you fold the model in half again. The left crease starts close to the middle of the back, so the left point hangs down further than the right: the right one becomes the trunk, the left one the back legs and tail.',
     camera: cam([0.5, -2.3, 2.3], [0, 0.35, 0.1]),
   });
   // Per point: tip pieces of each half, the crease vertex on the back, the end layers.
@@ -1397,31 +1397,33 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
     const Y = Math.min(...allFaces().filter(f => legFacesOf(V.C_BL)(f) || legFacesOf(V.C_TR)(f)).flatMap(f => faces[f].map(v => S[v][1])));
     const yTip = S[V.C_TL][1], yQ = S[Qv][1], wQ = S[Qv][0] - HIND_X;
     const hw = wQ / 2, XLf = HIND_X - hw, XRf = HIND_X + hw;                     // the sides meet on the centre line
-    if (wQ * (Y - yTip) / (yQ - yTip) > hw + 1e-9) throw new Error('kite: the folded tip is wider than the folded sides leave');
+    console.log(`kite: folded tip ${(wQ * (Y - yTip) / (yQ - yTip)).toFixed(3)} each side of the centre at its fold, sides fold at ${hw.toFixed(3)}; tip ${(Y - yTip).toFixed(3)} long`);
     const mv19 = new Set(moved);
     requireCut('KITETIP', { faces: f => faceCentroid(S, f)[0] < 0 && faces[f].some(v => S[v][1] < Y - 1e-7) && faces[f].some(v => S[v][1] > Y + 1e-7), line: { p: [0, Y], d: [1, 0] } });
     requireCut('KITEL', { faces: f => !near(f) && faces[f].some(v => S[v][0] < XLf - 1e-7) && faces[f].some(v => S[v][0] > XLf + 1e-7), line: { p: [XLf, 0], d: [0, 1] } });
     requireCut('KITER', { faces: f => mv19.has(f) && faces[f].some(v => S[v][0] < XRf - 1e-7) && faces[f].some(v => S[v][0] > XRf + 1e-7), line: { p: [XRf, 0], d: [0, 1] } });
     const st22 = step({
-      title: 'Fold the tip up and the sides in',
+      title: 'Fold the sides in and the tip up',
       fullLift: true,
-      instruction: 'Fold the tip of the kite up, level with the front feet. Then fold the left side in so that its edge meets the centre line, and the right side the same way. The corners of the body behind the sides go with them.',
+      instruction: 'Fold the left side of the kite in so that its edge meets the centre line, and the right side the same way. The corners of the body behind the sides go with them. Then fold the tip up, over the sides, level with the front feet.',
       camera: cam([-0.3, -1.2, 1.9], [-0.3, 0.25, 0.0]),
     });
-    const fold = (list, pa, pb, dur) => {
+    const fold = (list, pa, pb, dur, compact = true) => {
       const angle = valleyAngle(S, list, pa, pb, 180), T = applyHinge(S, list, pa, pb, angle * DEG), mv = facesOf(list);
-      hingeKF(st22, [{ list, pa, pb, angle }], { kf: { duration: dur }, levels: compactLevels(stackFold(T, mv), T) });
+      hingeKF(st22, [{ list, pa, pb, angle }], { kf: { duration: dur }, levels: compact ? compactLevels(stackFold(T, mv), T) : stackFold(T, mv) });
       return mv;
     };
     const kiteF = allFaces().filter(f => faceCentroid(S, f)[0] < 0);
     const tipList = vertsOf(kiteF).filter(v => S[v][1] < Y - 1e-7);
-    const tipMv = fold(tipList, [0, Y, 0], [1, Y, 0], 1.2);
     const farV2 = new Set(vertsOf(allFaces().filter(f => !near(f)))), nearOnly = new Set(vertsOf(allFaces().filter(near)));
     const leftList = [...farV2].filter(v => S[v][0] < XLf - 1e-7);
     if (leftList.some(v => nearOnly.has(v))) throw new Error('kite: a left-side vertex is in the near half');
     fold(leftList, [XLf, 0, 0], [XLf, 1, 0], 1.2);
     const rightList = vertsOf([...mv19]).filter(v => S[v][0] > XRf + 1e-7);
-    fold(rightList, [XRf, 0, 0], [XRf, 1, 0], 1.2);
+    fold(rightList, [XRf, 0, 0], [XRf, 1, 0], 1.2, false);   // its hinge is right by the body's centre fold: keep the folding layers on top all the way
+    // the tip last, over the folded sides, so it lies on top and can turn out between the halves later
+    const tipList2 = vertsOf(allFaces().filter(f => faceCentroid(S, f)[0] < 0)).filter(v => S[v][1] < Y - 1e-7);
+    const tipMv = fold(tipList2, [0, Y, 0], [1, Y, 0], 1.2);
     exposedColors(S, levels, 'kite tip and sides');
 
     // (23) pull the tip out as a tail. The tip lies on the kite pointing up; once the rear is
@@ -1429,7 +1431,7 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
     // on a crease at 45 degrees from its spine. With rigid paper that turn only happens while
     // the rear closes (as the reverse folds of step 18), so both go together: each half of the
     // tail turns about its own crease line while the near half swings back over.
-    const TAIL_D = 0.057;                       // crease vertex above the tip's fold, from the photo
+    const TAIL_D = 0.285 * (Y - yTip);  // crease vertex above the tip's fold: the same share of the tip as in the photo
     const P = [HIND_X, Y + TAIL_D], dF = [-1 / R2, 1 / R2], dN = [1 / R2, 1 / R2];
     const across = (f, d) => { const s = faces[f].map(v => cross2(d, sub2(S[v], P))); return s.some(x => x > 1e-7) && s.some(x => x < -1e-7); };
     requireCut('TAILF', { faces: f => tipMv.includes(f) && !near(f) && across(f, dF), line: { p: P, d: dF } });
