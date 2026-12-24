@@ -1391,12 +1391,13 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
     st21.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => Math.abs(S[v][0] - HIND_X) < 1e-7) && edgeFaces[e].some(f => moved.includes(f))).map(e => ({ edge: edges[e], type: 'V' }));
     exposedColors(S, levels, 'rear kite');
 
-    // (22) on the kite: the tip up to the front feet's height, then each side in along the
-    // vertical line where the kite is as wide as the folded tip (with the body corner behind it)
+    // (22) on the kite: the tip up to the front feet's height, then each side in so that its
+    // edge meets the centre line (with the body corner behind it)
     const kiteV = vertsOf(moved), Qv = kiteV.reduce((a, v) => (S[v][0] > S[a][0] ? v : a));
     const Y = Math.min(...allFaces().filter(f => legFacesOf(V.C_BL)(f) || legFacesOf(V.C_TR)(f)).flatMap(f => faces[f].map(v => S[v][1])));
     const yTip = S[V.C_TL][1], yQ = S[Qv][1], wQ = S[Qv][0] - HIND_X;
-    const hw = wQ * (Y - yTip) / (yQ - yTip), XLf = HIND_X - hw, XRf = HIND_X + hw;
+    const hw = wQ / 2, XLf = HIND_X - hw, XRf = HIND_X + hw;                     // the sides meet on the centre line
+    if (wQ * (Y - yTip) / (yQ - yTip) > hw + 1e-9) throw new Error('kite: the folded tip is wider than the folded sides leave');
     const mv19 = new Set(moved);
     requireCut('KITETIP', { faces: f => faceCentroid(S, f)[0] < 0 && faces[f].some(v => S[v][1] < Y - 1e-7) && faces[f].some(v => S[v][1] > Y + 1e-7), line: { p: [0, Y], d: [1, 0] } });
     requireCut('KITEL', { faces: f => !near(f) && faces[f].some(v => S[v][0] < XLf - 1e-7) && faces[f].some(v => S[v][0] > XLf + 1e-7), line: { p: [XLf, 0], d: [0, 1] } });
@@ -1404,7 +1405,7 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
     const st22 = step({
       title: 'Fold the tip up and the sides in',
       fullLift: true,
-      instruction: 'Fold the tip of the kite up, level with the front feet. Then fold the left side in along the vertical line where the kite is as wide as the folded tip, and the right side the same way. The corners of the body behind the sides go with them.',
+      instruction: 'Fold the tip of the kite up, level with the front feet. Then fold the left side in so that its edge meets the centre line, and the right side the same way. The corners of the body behind the sides go with them.',
       camera: cam([-0.3, -1.2, 1.9], [-0.3, 0.25, 0.0]),
     });
     const fold = (list, pa, pb, dur) => {
