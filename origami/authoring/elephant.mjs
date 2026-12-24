@@ -1160,7 +1160,7 @@ let HALF_UP = null, S16 = null, LV16 = null;   // S16/LV16: the model at the end
 // folded in half while it is open (19), and it closes again while both points turn down
 // inside, each half of a point turning about its own crease line (20).
 // The layers keep their draped heights (corner offsets carried with each face) all through.
-const HIND_X = -0.5, HEAD_X = 0.3;        // where the creases leave the back (the hind leg ends even with the front legs)
+const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: the rear point and the trunk hang down the same length
 {
   const st = step({
     hidden: true,
@@ -1288,8 +1288,8 @@ const HIND_X = -0.5, HEAD_X = 0.3;        // where the creases leave the back (t
 
   // (20) close while both points turn down inside
   const st20 = step({
-    title: 'Reverse fold the head and the hind leg',
-    instruction: 'Push the right point down inside along a crease from the back at 45 degrees, and the left point the same way, while you fold the model in half again. The right point hangs down as the head and trunk, the left one as the hind leg.',
+    title: 'Reverse fold the trunk and the rear',
+    instruction: 'Push the right point down inside along a crease from the back at 45 degrees, and the left point the same way, while you fold the model in half again. Both points hang down the same length: the right one becomes the trunk, the left one the back legs and tail.',
     camera: cam([0.5, -2.3, 2.3], [0, 0.35, 0.1]),
   });
   // Per point: tip pieces of each half, the crease vertex on the back, the end layers.
@@ -1347,6 +1347,7 @@ const HIND_X = -0.5, HEAD_X = 0.3;        // where the creases leave the back (t
   const lvFinal = seamLevels(physLevels(states.at(-1), Tend, lvEnd, states.slice(Math.ceil(states.length / 3) - 1)), Tend);
   const hE = drape(Tend, lvFinal), zmE = meet(hE, tipAll);
   const arrows = PTS.map(pt => ({ from: pt.C, axis: [pt.Pin, pt.Qlo], angle: upAngle(S0[pt.C], S0[pt.Pin], S0[pt.Qlo], 170) }));
+  const closing = [];
   states.forEach((T, i) => {
     const w = (i + 1) / (states.length + 1), phi = phis[i], open = smooth((phi - 120) / 60);
     const zr = zmE + (zh - zmE) * open;
@@ -1358,6 +1359,7 @@ const HIND_X = -0.5, HEAD_X = 0.3;        // where the creases leave the back (t
     const k = 1 - smooth(w / 0.3) * smooth((1 - w) / 0.3);
     const o = allFaces().map(f => oS[f].map((x, j) => (x + (oE[f][j] - x) * w) * (tipAll.includes(f) ? k : 1)));
     kfWith(st, T, o, { duration: 2.6 / states.length, ...(i ? { chain: true } : { arrows }) });
+    closing.push([T, o]);
   });
   positionsKF(st, Tend, { kf: { duration: 2.6 / states.length, chain: true }, levels: lvFinal });
   console.log(`reverse folds: draped ${Math.max(...hS.flat()).toFixed(1)} -> ${Math.max(...hE.flat()).toFixed(1)} layers, halves meet at ${zmS.toFixed(1)} / ${zmE.toFixed(1)}, open hinge ${zh.toFixed(1)}`);
@@ -1365,6 +1367,18 @@ const HIND_X = -0.5, HEAD_X = 0.3;        // where the creases leave the back (t
     .filter(e => pt.onL(edges[e][0]) && pt.onL(edges[e][1]) && edgeFaces[e].some(f => pt.tip.includes(f)))
     .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => isUp[f]) ? 'M' : 'V' })));
   exposedColors(S, levels, 'head and hind leg');
+
+  // (21) open the rear back out. With rigid paper the rear can only lie flat as a kite when the
+  // whole model is open (the back is one straight fold, and at each point the four creases
+  // fold together), so this plays the closing backwards: both points come back out flat.
+  const st21 = step({
+    title: 'Open the rear out flat',
+    instruction: 'Open the model out flat again along the back. The rear point opens into a kite along its vertical fold, its two halves spread either side; the trunk opens out the same way.',
+    camera: cam([-0.9, -1.2, 2.0], [-0.55, 0.35, 0.0]),
+  });
+  closing.slice().reverse().forEach(([T, o], i) => kfWith(st21, T, o, { duration: 2.6 / closing.length, ...(i ? { chain: true } : {}) }));
+  positionsKF(st21, Tlegs, { kf: { duration: 2.6 / closing.length, chain: true }, levels: lvLegs });
+  exposedColors(S, levels, 'rear opened');
   }
 }
 /* ---------------- checks ---------------- */
