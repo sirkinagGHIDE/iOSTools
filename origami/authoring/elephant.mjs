@@ -1161,6 +1161,7 @@ let HALF_UP = null, S16 = null, LV16 = null;   // S16/LV16: the model at the end
 // inside, each half of a point turning about its own crease line (20).
 // The layers keep their draped heights (corner offsets carried with each face) all through.
 const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
+const TRUNK_Y1 = 0.2, TRUNK_RUN = 0.2;    // the trunk hangs to this height, runs forward this far, then hangs to the floor
 const TAIL_UP = 0;                        // how far above the foot the tail leaves the hind leg's front edge
 let TAIL_XS = null;
 {
@@ -1175,6 +1176,13 @@ let TAIL_XS = null;
     const Ld = [dd[0] / R2, dd[1] / R2], P0 = [xp, yS];
     requireCut(name, { faces: legFacesOf(C), line: { p: P0, d: Ld } });
     return { C, Ld, P0, name };
+  });
+  // the trunk's bends: reverse folds of the head point, at 45 degrees from its spine, which turn
+  // as the model closes
+  const TRUNK_XS = [HEAD_X + yS - TRUNK_Y1, HEAD_X + yS - TRUNK_Y1 + TRUNK_RUN];
+  TRUNK_XS.forEach((xs, k) => {
+    const hp = legFacesOf(V.C_BR);
+    requireCut(`TRUNK${k + 1}`, { faces: hp, line: { p: [xs, yS], d: [Math.SQRT1_2, -Math.SQRT1_2] } });   // the model is closed here: both halves at once
   });
   let S0 = S, lv0 = levels.slice();
   const GAP = LAYER;
@@ -1319,8 +1327,8 @@ let TAIL_XS = null;
 
   // (20) close while both points turn down inside
   const st20 = step({
-    title: 'Reverse fold the head and the hind leg, and pull out the tail',
-    instruction: 'Push the right point down inside along a crease from the back at 45 degrees, and the left point the same way, while you fold the model in half again. The right point hangs down as the head and trunk, the left one as the hind leg. At the same time the tucked tip of the hind leg turns out backwards between the layers, at the foot, as a short tail.',
+    title: 'Reverse fold the head and the hind leg; bend the trunk; pull out the tail',
+    instruction: 'Push the right point down inside along a crease from the back at 45 degrees, and the left point the same way, while you fold the model in half again. The right point hangs down as the head and trunk, the left one as the hind leg. At the same time the trunk bends forward and down again with two more reverse folds, and the tucked tip of the hind leg turns out backwards between the layers, at the foot, as a short tail.',
     camera: cam([0.5, -2.3, 2.3], [0, 0.35, 0.1]),
   });
   // Per point: tip pieces of each half, the crease vertex on the back, the end layers.
@@ -1350,6 +1358,16 @@ let TAIL_XS = null;
     tT.forEach((f, k) => { lvEnd[f] = hi - (k + 1) * dl; });
     tB.forEach((f, k) => { lvEnd[f] = lo + (k + 1) * dl; });
     Object.assign(pt, { a3, tip, tipUp, tipLo, spine, Pin, Qlo, d0, rl, c: dot(a3, d0), onL });
+    if (pt.name === 'HEAD') {
+      const e = [Math.SQRT1_2, -Math.SQRT1_2, 0], ev = [e[0], e[1]];
+      const lowSet = new Set([...tipLo, ...spine]), upSet = new Set(tipUp);
+      pt.pleats = TRUNK_XS.map(xs => {
+        const Ps = [xs, yS, 0], beyond = v => cross2(ev, sub2(S0[v], Ps)) > 1e-7;
+        const lo = [...lowSet].filter(beyond), up = [...upSet].filter(beyond);
+        return { Ps, e, lo, up, c: dot(e, [1, 0, 0]) };
+      });
+      console.log('trunk pleats: ' + pt.pleats.map(q => `${q.lo.length}+${q.up.length}`).join(', ') + ' vertices');
+    }
     if (pt.name === 'HIND') {
       const xs = TAIL_XS, e = [Math.SQRT1_2, -Math.SQRT1_2, 0], Ps = [xs, yS, 0];
       const xTip = S0[C][0];
@@ -1381,6 +1399,24 @@ let TAIL_XS = null;
       pt.tipLo.forEach(v => { T[v] = rotate(S0[v], S0[Pin], a3, A4); });
       pt.tipUp.forEach(v => { T[v] = rotate(Rp(S0[v], phi), S0[Pin], b3, A1); });
       pt.spine.forEach(v => { T[v] = add(S0[Pin], mul(d, len(sub(S0[v], S0[Pin])))); });
+      if (pt.pleats) {
+        // each bend turns in the frame the bends before it leave (pleat 2 inside pleat 1)
+        let TL = q => rotate(q, S0[Pin], a3, A4), TLd = q => rotate(q, [0, 0, 0], a3, A4);
+        let TU = q => rotate(Rp(q, phi), S0[Pin], b3, A1), TUd = q => rotate(Rd(q, phi), [0, 0, 0], b3, A1);
+        for (const q of pt.pleats) {
+          const aT = TLd(q.e), bT = TUd(q.e), sT = TLd([1, 0, 0]), sU = TUd([1, 0, 0]), P1 = TL(q.Ps);
+          const gT = dot(aT, bT), abT = cross(aT, bT), xT = q.c / (1 + gT);
+          const zT = len(abT) < 1e-9 ? 0 : Math.sqrt(Math.max(0, 1 - 2 * q.c * q.c / (1 + gT))) / len(abT);
+          const b0 = mul(add(aT, bT), xT), cT = [add(b0, mul(abT, zT)), sub(b0, mul(abT, zT))];
+          const dT = len(sub(cT[0], sT)) >= len(sub(cT[1], sT)) ? cT[0] : cT[1];
+          const aL = angleAbout(aT, sT, dT), aU = angleAbout(bT, sU, dT);
+          const [pL, pLd, pU, pUd] = [TL, TLd, TU, TUd];
+          TL = x => rotate(pL(x), P1, aT, aL); TLd = x => rotate(pLd(x), [0, 0, 0], aT, aL);
+          TU = x => rotate(pU(x), P1, bT, aU); TUd = x => rotate(pUd(x), [0, 0, 0], bT, aU);
+          q.lo.forEach(v => { T[v] = TL(S0[v]); });
+          q.up.forEach(v => { T[v] = TU(S0[v]); });
+        }
+      }
       if (pt.tail) {
         const { tUp, tLo, tSpine, e, Ps, c: ct } = pt.tail;
         const TL = q => rotate(q, S0[Pin], a3, A4), TLd = q => rotate(q, [0, 0, 0], a3, A4);
@@ -1403,6 +1439,18 @@ let TAIL_XS = null;
   const Tend = clone(S0);
   for (const pt of PTS) {
     [...pt.tipUp, ...pt.tipLo, ...pt.spine].forEach(v => { Tend[v] = reflectIn(S0[v], S0[pt.Pin], pt.a3); });
+    if (pt.pleats) {
+      const done = new Set();
+      for (let k = pt.pleats.length - 1; k >= 0; k--) {
+        for (const v of [...pt.pleats[k].lo, ...pt.pleats[k].up]) {
+          if (done.has(v)) continue;
+          done.add(v);
+          let p = S0[v];
+          for (let j = k; j >= 0; j--) p = reflectIn(p, pt.pleats[j].Ps, pt.pleats[j].e);
+          Tend[v] = reflectIn(p, S0[pt.Pin], pt.a3);
+        }
+      }
+    }
     if (pt.tail) { const { tUp, tLo, tSpine, e, Ps } = pt.tail;
       [...tUp, ...tLo, ...tSpine].forEach(v => { Tend[v] = reflectIn(reflectIn(S0[v], Ps, e), S0[pt.Pin], pt.a3); }); }
     const dEnd = norm(sub(Tend[pt.C], S0[pt.Pin]));
@@ -1428,6 +1476,10 @@ let TAIL_XS = null;
   st.creases = PTS.flatMap(pt => edges.map((_, e) => e)
     .filter(e => pt.onL(edges[e][0]) && pt.onL(edges[e][1]) && edgeFaces[e].some(f => pt.tip.includes(f)))
     .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => isUp[f]) ? 'M' : 'V' })));
+  for (const pt of PTS) for (const q of [...(pt.pleats || []), ...(pt.tail ? [pt.tail] : [])]) {
+    const on = v => Math.abs(cross2([q.e[0], q.e[1]], sub2(S0[v], q.Ps))) < 1e-7;
+    edges.forEach((ed, e) => { if (on(ed[0]) && on(ed[1]) && edgeFaces[e].some(f => pt.tip.includes(f))) st.creases.push({ edge: ed, type: edgeFaces[e].some(f => isUp[f]) ? 'M' : 'V' }); });
+  }
   exposedColors(S, levels, 'head and hind leg');
   }
 }
