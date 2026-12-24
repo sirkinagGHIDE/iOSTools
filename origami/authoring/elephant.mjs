@@ -1301,8 +1301,12 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
     const pf = allFaces().filter(legFacesOf(C));
     const tip = pf.filter(f => sideOf(faceCentroid(S0, f)) === tipSide), fixed = pf.filter(f => !tip.includes(f));
     const onL = v => Math.abs(cross2(Ld, sub2(S0[v], P0))) < 1e-6;
-    const tipUp = vertsOf(tip.filter(f => isUp[f])).filter(v => v !== C && !onL(v));
-    const tipLo = vertsOf(tip.filter(f => !isUp[f])).filter(v => v !== C && !onL(v));
+    // vertices on the point's own spine (the back, beyond the crease) belong to both halves:
+    // they stay on the line the tip turns to
+    const vU = vertsOf(tip.filter(f => isUp[f])), vL = vertsOf(tip.filter(f => !isUp[f]));
+    const spine = vU.filter(v => vL.includes(v) && !onL(v));
+    const tipUp = vU.filter(v => !spine.includes(v) && !onL(v));
+    const tipLo = vL.filter(v => !spine.includes(v) && !onL(v));
     if (tipUp.some(v => tipLo.includes(v))) throw new Error(`${pt.name}: a tip vertex is in both halves`);
     const Pin = vertsOf(tip).find(v => xyEq(S0[v], P0) && faces.some((fv, f) => isUp[f] && fv.includes(v)) && faces.some((fv, f) => !isUp[f] && fv.includes(v)));
     const Qlo = vertsOf(tip.filter(f => !isUp[f])).find(v => onL(v) && !xyEq(S0[v], P0));
@@ -1314,7 +1318,7 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
     const dl = (hi - lo) / (tT.length + tB.length + 1);
     tT.forEach((f, k) => { lvEnd[f] = hi - (k + 1) * dl; });
     tB.forEach((f, k) => { lvEnd[f] = lo + (k + 1) * dl; });
-    Object.assign(pt, { a3, tip, tipUp, tipLo, Pin, Qlo, d0, rl, c: dot(a3, d0), onL });
+    Object.assign(pt, { a3, tip, tipUp, tipLo, spine, Pin, Qlo, d0, rl, c: dot(a3, d0), onL });
     tipAll.push(...tip);
   }
   {
@@ -1332,7 +1336,7 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
       const A4 = angleAbout(a3, d0, d), A1 = angleAbout(b3, Rd(d0, phi), d);
       pt.tipLo.forEach(v => { T[v] = rotate(S0[v], S0[Pin], a3, A4); });
       pt.tipUp.forEach(v => { T[v] = rotate(Rp(S0[v], phi), S0[Pin], b3, A1); });
-      T[C] = add(S0[Pin], mul(d, rl));
+      pt.spine.forEach(v => { T[v] = add(S0[Pin], mul(d, len(sub(S0[v], S0[Pin])))); });
       pt.dLast = d;
     }
     return T;
@@ -1340,7 +1344,7 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
   const states = phis.map(stateAt);
   const Tend = clone(S0);
   for (const pt of PTS) {
-    [...pt.tipUp, ...pt.tipLo, pt.C].forEach(v => { Tend[v] = reflectIn(S0[v], S0[pt.Pin], pt.a3); });
+    [...pt.tipUp, ...pt.tipLo, ...pt.spine].forEach(v => { Tend[v] = reflectIn(S0[v], S0[pt.Pin], pt.a3); });
     const dEnd = norm(sub(Tend[pt.C], S0[pt.Pin]));
     console.log(`${pt.name}: last sampled tip direction is ${(Math.acos(Math.min(1, dot(pt.dLast, dEnd))) / DEG).toFixed(1)} deg from the flat result`);
   }
@@ -1386,6 +1390,38 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
     hingeKF(st21, [{ list, pa, pb, angle }], { kf: { duration: 1.6 }, levels: compactLevels(stackFold(T, moved), T) });
     st21.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => Math.abs(S[v][0] - HIND_X) < 1e-7) && edgeFaces[e].some(f => moved.includes(f))).map(e => ({ edge: edges[e], type: 'V' }));
     exposedColors(S, levels, 'rear kite');
+
+    // (22) on the kite: the tip up to the front feet's height, then each side in along the
+    // vertical line where the kite is as wide as the folded tip (with the body corner behind it)
+    const kiteV = vertsOf(moved), Qv = kiteV.reduce((a, v) => (S[v][0] > S[a][0] ? v : a));
+    const Y = Math.min(...allFaces().filter(f => legFacesOf(V.C_BL)(f) || legFacesOf(V.C_TR)(f)).flatMap(f => faces[f].map(v => S[v][1])));
+    const yTip = S[V.C_TL][1], yQ = S[Qv][1], wQ = S[Qv][0] - HIND_X;
+    const hw = wQ * (Y - yTip) / (yQ - yTip), XLf = HIND_X - hw, XRf = HIND_X + hw;
+    const mv19 = new Set(moved);
+    requireCut('KITETIP', { faces: f => faceCentroid(S, f)[0] < 0 && faces[f].some(v => S[v][1] < Y - 1e-7) && faces[f].some(v => S[v][1] > Y + 1e-7), line: { p: [0, Y], d: [1, 0] } });
+    requireCut('KITEL', { faces: f => !near(f) && faces[f].some(v => S[v][0] < XLf - 1e-7) && faces[f].some(v => S[v][0] > XLf + 1e-7), line: { p: [XLf, 0], d: [0, 1] } });
+    requireCut('KITER', { faces: f => mv19.has(f) && faces[f].some(v => S[v][0] < XRf - 1e-7) && faces[f].some(v => S[v][0] > XRf + 1e-7), line: { p: [XRf, 0], d: [0, 1] } });
+    const st22 = step({
+      title: 'Fold the tip up and the sides in',
+      fullLift: true,
+      instruction: 'Fold the tip of the kite up, level with the front feet. Then fold the left side in along the vertical line where the kite is as wide as the folded tip, and the right side the same way. The corners of the body behind the sides go with them.',
+      camera: cam([-0.3, -1.2, 1.9], [-0.3, 0.25, 0.0]),
+    });
+    const fold = (list, pa, pb, dur) => {
+      const angle = valleyAngle(S, list, pa, pb, 180), T = applyHinge(S, list, pa, pb, angle * DEG), mv = facesOf(list);
+      hingeKF(st22, [{ list, pa, pb, angle }], { kf: { duration: dur }, levels: compactLevels(stackFold(T, mv), T) });
+      return mv;
+    };
+    const kiteF = allFaces().filter(f => faceCentroid(S, f)[0] < 0);
+    const tipList = vertsOf(kiteF).filter(v => S[v][1] < Y - 1e-7);
+    fold(tipList, [0, Y, 0], [1, Y, 0], 1.2);
+    const farV2 = new Set(vertsOf(allFaces().filter(f => !near(f)))), nearOnly = new Set(vertsOf(allFaces().filter(near)));
+    const leftList = [...farV2].filter(v => S[v][0] < XLf - 1e-7);
+    if (leftList.some(v => nearOnly.has(v))) throw new Error('kite: a left-side vertex is in the near half');
+    fold(leftList, [XLf, 0, 0], [XLf, 1, 0], 1.2);
+    const rightList = vertsOf([...mv19]).filter(v => S[v][0] > XRf + 1e-7);
+    fold(rightList, [XRf, 0, 0], [XRf, 1, 0], 1.2);
+    exposedColors(S, levels, 'kite tip and sides');
   }
   }
 }
