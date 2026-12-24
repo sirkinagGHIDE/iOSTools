@@ -1415,7 +1415,7 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
     };
     const kiteF = allFaces().filter(f => faceCentroid(S, f)[0] < 0);
     const tipList = vertsOf(kiteF).filter(v => S[v][1] < Y - 1e-7);
-    fold(tipList, [0, Y, 0], [1, Y, 0], 1.2);
+    const tipMv = fold(tipList, [0, Y, 0], [1, Y, 0], 1.2);
     const farV2 = new Set(vertsOf(allFaces().filter(f => !near(f)))), nearOnly = new Set(vertsOf(allFaces().filter(near)));
     const leftList = [...farV2].filter(v => S[v][0] < XLf - 1e-7);
     if (leftList.some(v => nearOnly.has(v))) throw new Error('kite: a left-side vertex is in the near half');
@@ -1423,6 +1423,105 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
     const rightList = vertsOf([...mv19]).filter(v => S[v][0] > XRf + 1e-7);
     fold(rightList, [XRf, 0, 0], [XRf, 1, 0], 1.2);
     exposedColors(S, levels, 'kite tip and sides');
+
+    // (23) pull the tip out as a tail. The tip lies on the kite pointing up; once the rear is
+    // closed it is a point between the two halves, and pulling it out is an inside reverse fold
+    // on a crease at 45 degrees from its spine. With rigid paper that turn only happens while
+    // the rear closes (as the reverse folds of step 18), so both go together: each half of the
+    // tail turns about its own crease line while the near half swings back over.
+    const TAIL_D = 0.057;                       // crease vertex above the tip's fold, from the photo
+    const P = [HIND_X, Y + TAIL_D], dF = [-1 / R2, 1 / R2], dN = [1 / R2, 1 / R2];
+    const across = (f, d) => { const s = faces[f].map(v => cross2(d, sub2(S[v], P))); return s.some(x => x > 1e-7) && s.some(x => x < -1e-7); };
+    requireCut('TAILF', { faces: f => tipMv.includes(f) && !near(f) && across(f, dF), line: { p: P, d: dF } });
+    requireCut('TAILN', { faces: f => tipMv.includes(f) && near(f) && across(f, dN), line: { p: P, d: dN } });
+    const st23 = step({
+      title: 'Close the rear and pull out the tail',
+      instruction: 'Fold the front half of the rear back over onto the back half. As it closes, pull the tip out from between the halves along a crease at 45 degrees, so it sticks out behind as a short tail.',
+      camera: cam([-0.5, -1.4, 1.9], [-0.3, 0.25, 0.0]),
+    });
+    const axP = [HIND_X, 0, 0], axK = [0, 1, 0];
+    let sgn = 1;
+    const Rp = (p, phi) => rotate(p, axP, axK, sgn * angle * DEG * phi / 180);   // the near half, opened by phi
+    const Rd = (d, phi) => rotate(d, [0, 0, 0], axK, sgn * angle * DEG * phi / 180);
+    const inList = new Set(list);
+    const S0c = S.map((p, v) => (inList.has(v) ? rotate(p, axP, axK, -angle * DEG) : p.slice()));
+    if (Math.max(...list.map(v => len(sub(Rp(S0c[v], 180), S[v])))) > 1e-9) throw new Error('tail: the closed rear does not reopen to the kite');
+    if (Math.max(...list.map(v => Rp(S0c[v], 90)[2])) < 1e-6) sgn = -1;        // the near half swings over the top
+    const movedC = allFaces().filter(f => faces[f].some(v => inList.has(v)));
+    const movedSet = new Set(movedC);
+    // closed layers: the near half back on top, its stack reversed
+    const maxLo = Math.max(...allFaces().filter(f => !movedSet.has(f)).map(f => levels[f])), maxUp = Math.max(...movedC.map(f => levels[f]));
+    const lv0c = allFaces().map(f => (movedSet.has(f) ? maxLo + 1 + maxUp - levels[f] : levels[f]));
+    // the tail: the tip beyond the crease, both halves
+    const a3 = [dF[0], dF[1], 0];
+    const sideOf = p => Math.sign(cross2(dF, sub2(p, P)));
+    const onL = v => Math.abs(cross2(dF, sub2(S0c[v], P))) < 1e-6;
+    const tipV = vertsOf(tipMv), Ct = tipV.reduce((a, v) => (S0c[v][1] > S0c[a][1] ? v : a));
+    const tailSide = sideOf(S0c[Ct]);
+    const tail = tipMv.filter(f => sideOf(faceCentroid(S0c, f)) === tailSide);
+    const tailSet = new Set(tail);
+    const vU = vertsOf(tail.filter(f => movedSet.has(f))), vL = vertsOf(tail.filter(f => !movedSet.has(f)));
+    const spine = vU.filter(v => vL.includes(v) && !onL(v));
+    const tipUp = vU.filter(v => !spine.includes(v) && !onL(v)), tipLo = vL.filter(v => !spine.includes(v) && !onL(v));
+    if (tipUp.some(v => tipLo.includes(v))) throw new Error('tail: a vertex is in both halves');
+    const Pin = vertsOf(tail).find(v => xyEq(S0c[v], P) && vU.includes(v) && vL.includes(v));
+    const Qlo = vL.find(v => onL(v) && !xyEq(S0c[v], P));
+    if (Pin === undefined || Qlo === undefined) throw new Error('tail: crease vertices not found');
+    const d0 = norm(sub(S0c[Ct], S0c[Pin])), c = dot(a3, d0);
+    console.log(`tail: ${tail.length} faces (${vU.length}/${vL.length} vertices per half, ${spine.length} on the spine)`);
+    // closed levels: the tail goes between the halves, each half's stack reversed
+    const inRear = f => faceCentroid(S0c, f)[0] < HIND_X + 1e-7;
+    const hi = Math.min(...movedC.filter(f => !tailSet.has(f) && inRear(f)).map(f => lv0c[f]));
+    const lo = Math.max(...allFaces().filter(f => !movedSet.has(f) && !tailSet.has(f) && inRear(f)).map(f => lv0c[f]));
+    const lvEnd = lv0c.slice();
+    const tT = tail.filter(f => movedSet.has(f)).sort((a, b) => lv0c[a] - lv0c[b]), tB = tail.filter(f => !movedSet.has(f)).sort((a, b) => lv0c[b] - lv0c[a]);
+    const dl = (hi - lo) / (tT.length + tB.length + 1);
+    tT.forEach((f, k) => { lvEnd[f] = hi - (k + 1) * dl; });
+    tB.forEach((f, k) => { lvEnd[f] = lo + (k + 1) * dl; });
+    const stateAt = phi => {
+      const T = S0c.map((p, v) => (inList.has(v) ? Rp(p, phi) : p.slice()));
+      const b3 = Rd(a3, phi), g = dot(a3, b3), ab = cross(a3, b3);
+      if (len(ab) < 1e-9) return T;
+      const x = c / (1 + g), z = Math.sqrt(Math.max(0, 1 - 2 * c * c / (1 + g))) / len(ab);
+      const base = mul(add(a3, b3), x), cand = [add(base, mul(ab, z)), sub(base, mul(ab, z))];
+      const d = cand[0][2] >= cand[1][2] ? cand[0] : cand[1];      // the tail turns out between the halves
+      const A4 = angleAbout(a3, d0, d), A1 = angleAbout(b3, Rd(d0, phi), d);
+      tipLo.forEach(v => { T[v] = rotate(S0c[v], S0c[Pin], a3, A4); });
+      tipUp.forEach(v => { T[v] = rotate(Rp(S0c[v], phi), S0c[Pin], b3, A1); });
+      spine.forEach(v => { T[v] = add(S0c[Pin], mul(d, len(sub(S0c[v], S0c[Pin])))); });
+      return T;
+    };
+    const PHI = [180, 177, 172, 165, 156, 145, 132, 118, 103, 88, 73, 58, 44, 31, 19, 8];
+    const phis = PHI.slice(1).flatMap((p, i) => [(p + PHI[i]) / 2, p]).slice(1);
+    const states = phis.map(stateAt);
+    const Tend = clone(S0c);
+    [...tipUp, ...tipLo, ...spine].forEach(v => { Tend[v] = reflectIn(S0c[v], S0c[Pin], a3); });
+    const lvFinal = compactLevels(physLevels(states.at(-1), Tend, lvEnd, states.slice(Math.ceil(states.length / 3) - 1)), Tend);
+    const lvOpen = levels.slice();
+    const arrow = { from: Ct, axis: [Pin, Qlo], angle: upAngle(S[Ct], S[Pin], S[Qlo], 170) };
+    // Layer offsets along each face's own normal, blended from the open stack to the closed
+    // one: a rigid half keeps the sign of its offset all the way round, so the standing half
+    // stays clear of the other near the hinge. Closed, the three groups (paper that stays, the
+    // tail, the half that swings back) are stacked apart, each group compacted on its own.
+    const groupCompact = fs => { const order = fs.slice().sort((f, g) => lvFinal[f] - lvFinal[g]), out = new Map();
+      order.forEach((f, i) => { let m = -1; for (let j = 0; j < i; j++) { const g = order[j]; if (round(lvFinal[g]) < round(lvFinal[f]) && out.get(g) > m && overlap(Tend, f, g)) m = out.get(g); } out.set(f, m + 1); });
+      return out; };
+    const statF = allFaces().filter(f => !movedSet.has(f) && !tailSet.has(f)), movF = movedC.filter(f => !tailSet.has(f));
+    const cS = groupCompact(statF), cT = groupCompact(tail), cM = groupCompact(movF);
+    const mS = Math.max(...cS.values()), mT = Math.max(...cT.values());
+    const LG = allFaces().map(f => (cS.has(f) ? cS.get(f) : cT.has(f) ? mS + 1 + cT.get(f) : mS + mT + 2 + cM.get(f)));
+    const perCorner = L => allFaces().map(f => faces[f].map(() => L[f]));
+    const oO = local(S, perCorner(lvOpen), Math.max(...lvOpen) + 1), oC = local(Tend, perCorner(LG), mS + 1 + mT / 2);
+    states.forEach((T, i) => {
+      const w = smooth((i + 1) / (states.length + 1));
+      const k = 1 - smooth(w / 0.3) * smooth((1 - w) / 0.3);      // the turning tail passes between the halves with no offset
+      const o = allFaces().map(f => oO[f].map((x, j) => (x + (oC[f][j] - x) * w) * (tailSet.has(f) ? k : 1)));
+      kfWith(st23, T, o, { duration: 2.6 / states.length, ...(i ? { chain: true } : { arrows: [arrow] }) });
+    });
+    positionsKF(st23, Tend, { kf: { duration: 2.6 / states.length, chain: true }, levels: compactLevels(LG, Tend) });
+    st23.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => xyEq(S0c[v], P) || onL(v)) && edgeFaces[e].some(f => tailSet.has(f)))
+      .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => movedSet.has(f)) ? 'M' : 'V' }));
+    exposedColors(S, levels, 'tail');
   }
   }
 }
