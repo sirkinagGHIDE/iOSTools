@@ -1652,15 +1652,15 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       // open offsets: the trunk's own layers measured from just above themselves (they overlap
       // nothing else there), so the bend and nose faces do not split at their creases as they turn
       const perCorner = L => allFaces().map(f => faces[f].map(() => L[f]));
-      const zO = Math.max(...lvO) + 1, zCl = mS + 1 + mI / 2, nextToTrunk = new Set(allFaces().filter(f => !inner.has(f) && faces[f].some(v => [...inner].some(g => faces[g].includes(v))))), stat = new Set(statF);
-      const wD = f => (!stat.has(f) ? 0 : nextToTrunk.has(f) ? 0.25 : 1), mixD = (d, l) => allFaces().map(f => d[f].map((x, j) => x * wD(f) + l[f][j] * (1 - wD(f))));
-      // the body that stays put takes the draped heights the held poses show (the faces joined to the
-      // trunk only a quarter of the way, between the trunk and the rest of the head),
-      // so it does not swell while the head moves; the head and the trunk keep whole-face layer offsets
-      const oOs = mixD(local(Topen, hOh, zO), local(Topen, perCorner(lvO), zO)), oOi = local(Topen, perCorner(lvO), Math.max(...[...inner].map(f => lvO[f])) + 1);
+      const zO = Math.max(...lvO) + 1, zCl = mS + 1 + mI / 2;
+      // the body behind the head, and the part of the head and trunk that stays put
+      const regions = [statF.filter(f => faceCentroid(Sc, f)[0] < HX), statF.filter(f => faceCentroid(Sc, f)[0] >= HX)].filter(r => r.length);
+      const bodyF = new Set(regions[0]);
+      const span = (h, r) => { const z = r.flatMap(f => h[f]); return Math.max(...z) - Math.min(...z); };
+      const spanO = regions.map(r => span(hOh, r)), spanC = regions.map(r => span(hCh, r));
+      const oOs = local(Topen, perCorner(lvO), zO), oOi = local(Topen, perCorner(lvO), Math.max(...[...inner].map(f => lvO[f])) + 1);
       const oIn = Math.max(...[...inner].flatMap(f => oOi[f].map(Math.abs)));
-      const oO = allFaces().map(f => (inner.has(f) ? oOi[f].map(x => Math.sign(x) * oIn) : oOs[f])), oCd = local(Tend, hCh, zCl), oCl = local(Tend, perCorner(LG), zCl);
-      const oC = mixD(oCd, oCl);
+      const oO = allFaces().map(f => (inner.has(f) ? oOi[f].map(x => Math.sign(x) * oIn) : oOs[f])), oC = local(Tend, perCorner(LG), zCl);
       const Q1v = vertsOf(B).find(v => onL(v, P1) && !mvSet.has(faces.findIndex(fv => fv.includes(v)))) ?? vertsOf(B).find(v => onL(v, P1));
       const arrow = { from: Ct, axis: [vertsOf(B).find(v => xyEq(Sc[v], P1)), Q1v], angle: 170 };
       const sq = Math.min(1, 1 / Math.max(...[...inner].flatMap(f => oC[f].map(Math.abs))));
@@ -1672,7 +1672,16 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
         // the trunk is two layers back to back in each half: they keep their closed order, squeezed
         // to within a layer of each other, so they do not flicker and the creases barely split
         const o = allFaces().map(f => (inner.has(f) ? oO[f].map((x, j) => (kO ? x : oC[f][j] * (sq + (1 - sq) * kC))) : oO[f].map((x, j) => x + (oC[f][j] - x) * w)));
-        kfWith(st25, T, o, { duration: 3.0 / states.length, ...(i ? { chain: true } : { arrows: [arrow] }) });
+        // Whole-face layer offsets stack the body taller than the rested heights of the held poses
+        // before and after, so the model would swell and shrink while the head turns: scale them,
+        // the body by one factor and the head and trunk by another, each to its rested thickness at
+        // this point (within each, all faces alike, so their order is kept).
+        const Ks = regions.map((r, k) => {
+          const zs = r.flatMap(f => { const nz = faceNormal(T, f)[2] >= 0 ? 1 : -1; return o[f].map(x => x * nz); });
+          return Math.min(1, (spanO[k] + (spanC[k] - spanO[k]) * w) / (Math.max(...zs) - Math.min(...zs)));
+        });
+        const Kf = f => (bodyF.has(f) ? Ks[0] : Ks[Ks.length - 1]);
+        kfWith(st25, T, o.map((r, f) => r.map(x => x * Kf(f))), { duration: 3.0 / states.length, ...(i ? { chain: true } : { arrows: [arrow] }) });
       });
       positionsKF(st25, Tend, { kf: { duration: 3.0 / states.length, chain: true }, levels: compactLevels(LG, Tend) });
       st25.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => onL(v, P1)) || edges[e].every(v => onL(v, P2)))
