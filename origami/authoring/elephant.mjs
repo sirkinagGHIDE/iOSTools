@@ -1368,18 +1368,24 @@ const HIND_X = -0.3, HEAD_X = 0.3;        // where the creases leave the back: t
 
   // (21) fold the rear over: everything behind the rear point's back edge (the point and the
   // corner of the body behind it), all layers together, folds forward along that vertical line
-  requireCut('REAR', { faces: f => faces[f].some(v => S[v][0] < HIND_X - 1e-7) && faces[f].some(v => S[v][0] > HIND_X + 1e-7), line: { p: [HIND_X, 0], d: [0, 1] } });
+  // only the half facing you: the rear point then opens into a kite about its back edge
+  const nearUp = levels.reduce((b, l, f) => (l > levels[b] ? f : b), 0), nearIsUp = isUp[nearUp];
+  const near = f => isUp[f] === nearIsUp;
+  requireCut('REAR', { faces: f => near(f) && faces[f].some(v => S[v][0] < HIND_X - 1e-7) && faces[f].some(v => S[v][0] > HIND_X + 1e-7), line: { p: [HIND_X, 0], d: [0, 1] } });
   const st21 = step({
-    title: 'Fold the rear forward',
-    instruction: 'Fold the back point and the corner of the body behind it forward, all layers together, along the vertical line of the point\'s back edge.',
+    title: 'Open the rear into a kite',
+    fullLift: true,
+    instruction: 'Fold the front half of the back point, with the corner of the body behind it, over to the right along the point\'s vertical back edge. The back point opens into a kite, its two halves either side of that edge.',
     camera: cam([-0.3, -1.4, 1.8], [-0.2, 0.3, 0.0]),
   });
   {
-    const list = S.map((p, v) => v).filter(v => S[v][0] < HIND_X - 1e-7), pa = [HIND_X, 0, 0], pb = [HIND_X, 1, 0];
+    const nearV = new Set(vertsOf(allFaces().filter(near))), farV = new Set(vertsOf(allFaces().filter(f => !near(f))));
+    const list = S.map((p, v) => v).filter(v => S[v][0] < HIND_X - 1e-7 && nearV.has(v)), pa = [HIND_X, 0, 0], pb = [HIND_X, 1, 0];
+    if (list.some(v => farV.has(v))) throw new Error('rear: a moving vertex is also in the far half');
     const angle = valleyAngle(S, list, pa, pb, 180), T = applyHinge(S, list, pa, pb, angle * DEG), moved = facesOf(list);
     hingeKF(st21, [{ list, pa, pb, angle }], { kf: { duration: 1.6 }, levels: compactLevels(stackFold(T, moved), T) });
     st21.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => Math.abs(S[v][0] - HIND_X) < 1e-7) && edgeFaces[e].some(f => moved.includes(f))).map(e => ({ edge: edges[e], type: 'V' }));
-    exposedColors(S, levels, 'rear folded forward');
+    exposedColors(S, levels, 'rear kite');
   }
   }
 }
