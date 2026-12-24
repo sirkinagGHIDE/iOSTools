@@ -1161,6 +1161,8 @@ let HALF_UP = null, S16 = null, LV16 = null;   // S16/LV16: the model at the end
 // inside, each half of a point turning about its own crease line (20).
 // The layers keep their draped heights (corner offsets carried with each face) all through.
 const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
+const TAIL_UP = 0;                        // how far above the foot the tail leaves the hind leg's front edge
+let TAIL_XS = null;
 {
   const st = step({
     hidden: true,
@@ -1288,14 +1290,25 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
     const stT = step({
       title: 'Fold the hind tip in',
       fullLift: true,
-      instruction: 'Fold the tip of the long left point over to the right, onto the inside, all layers together. This sets the length of the hind leg: it will end level with the front legs.',
+      instruction: 'Fold the tip of the long left point behind, all layers together. This sets the length of the hind leg: it will end level with the front legs, with the tip tucked inside it.',
       camera: cam([-0.4, -1.6, 1.9], [-0.6, 0.5, 0.0]),
     });
     const list = S.map((p, v) => v).filter(v => S[v][0] < XF - 1e-7), pa = [XF, 0, 0], pb = [XF, 1, 0];
-    const angle = valleyAngle(S, list, pa, pb, 180), T = applyHinge(S, list, pa, pb, angle * DEG), moved = facesOf(list);
-    hingeKF(stT, [{ list, pa, pb, angle }], { kf: { duration: 1.4 }, levels: compactLevels(stackFold(T, moved), T) });
-    stT.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => Math.abs(S[v][0] - XF) < 1e-7)).map(e => ({ edge: edges[e], type: 'V' }));
+    // behind: after the reverse fold the tucked tip is then the innermost layer of the leg
+    const angle = -valleyAngle(S, list, pa, pb, 180), T = applyHinge(S, list, pa, pb, angle * DEG), moved = facesOf(list);
+    const ms = new Set(moved), lvT = levels.slice();
+    let base = Infinity;
+    faces.forEach((_, f) => { if (!ms.has(f) && moved.some(m => overlap(T, f, m))) base = Math.min(base, levels[f]); });
+    const minM = Math.min(...moved.map(m => levels[m]));
+    moved.forEach(m => { lvT[m] = base - 1 - (levels[m] - minM); });
+    hingeKF(stT, [{ list, pa, pb, angle }], { kf: { duration: 1.4 }, levels: compactLevels(lvT, T) });
+    stT.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => Math.abs(S[v][0] - XF) < 1e-7)).map(e => ({ edge: edges[e], type: 'M' }));
     exposedColors(S, levels, 'hind tip');
+    // the tail: the end of the tucked tip turns back out between the halves as the model closes
+    // (a reverse fold of the tucked tip). Its creases leave the spine at 45 degrees, mirrored.
+    const xs = TAIL_XS = XF + TAIL_UP, flap = new Set(moved);
+    requireCut('TAILL', { faces: f => flap.has(f) && faceCentroid(S, f)[1] < yS, line: { p: [xs, yS], d: [Math.SQRT1_2, -Math.SQRT1_2] } });
+    requireCut('TAILU', { faces: f => flap.has(f) && faceCentroid(S, f)[1] > yS, line: { p: [xs, yS], d: [Math.SQRT1_2, Math.SQRT1_2] } });
   }
   const Tlegs = S, lvLegs = levels.slice(), hL = drape(Tlegs, lvLegs);
   // The closed model with the legs folded: the upper half turned back, its stack reversed on top.
@@ -1306,8 +1319,8 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
 
   // (20) close while both points turn down inside
   const st20 = step({
-    title: 'Reverse fold the head and the hind leg',
-    instruction: 'Push the right point down inside along a crease from the back at 45 degrees, and the left point the same way, while you fold the model in half again. The right point hangs down as the head and trunk, the left one as the hind leg.',
+    title: 'Reverse fold the head and the hind leg, and pull out the tail',
+    instruction: 'Push the right point down inside along a crease from the back at 45 degrees, and the left point the same way, while you fold the model in half again. The right point hangs down as the head and trunk, the left one as the hind leg. At the same time the tucked tip of the hind leg turns out backwards between the layers, at the foot, as a short tail.',
     camera: cam([0.5, -2.3, 2.3], [0, 0.35, 0.1]),
   });
   // Per point: tip pieces of each half, the crease vertex on the back, the end layers.
@@ -1337,6 +1350,19 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
     tT.forEach((f, k) => { lvEnd[f] = hi - (k + 1) * dl; });
     tB.forEach((f, k) => { lvEnd[f] = lo + (k + 1) * dl; });
     Object.assign(pt, { a3, tip, tipUp, tipLo, spine, Pin, Qlo, d0, rl, c: dot(a3, d0), onL });
+    if (pt.name === 'HIND') {
+      const xs = TAIL_XS, e = [Math.SQRT1_2, -Math.SQRT1_2, 0], Ps = [xs, yS, 0];
+      const xTip = S0[C][0];
+      const inTail = f => { const q = faceCentroid(S0, f); return faces[f].every(v => S0[v][0] < xTip + 1e-7 && S0[v][0] > xs - 1e-7) && cross2([e[0], e[1]], sub2(q, Ps)) > 0; };
+      const tail = tip.filter(inTail), onT = v => Math.abs(cross2([e[0], e[1]], sub2(S0[v], Ps))) < 1e-7;
+      const tv = vertsOf(tail).filter(v => !onT(v));
+      const tSpine = tv.filter(v => Math.abs(S0[v][1] - yS) < 1e-7);
+      const tUp = vertsOf(tail.filter(f => isUp[f])).filter(v => !onT(v) && !tSpine.includes(v));
+      const tLo = vertsOf(tail.filter(f => !isUp[f])).filter(v => !onT(v) && !tSpine.includes(v));
+      if (tUp.some(v => tLo.includes(v))) throw new Error('tail: a vertex is in both halves');
+      pt.tail = { faces: tail, tUp, tLo, tSpine, e, Ps, c: dot(e, [1, 0, 0]) };
+      console.log(`tail: ${tail.length} faces, ${tUp.length}+${tLo.length}+${tSpine.length} vertices`);
+    }
     tipAll.push(...tip);
   }
   {
@@ -1355,6 +1381,20 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
       pt.tipLo.forEach(v => { T[v] = rotate(S0[v], S0[Pin], a3, A4); });
       pt.tipUp.forEach(v => { T[v] = rotate(Rp(S0[v], phi), S0[Pin], b3, A1); });
       pt.spine.forEach(v => { T[v] = add(S0[Pin], mul(d, len(sub(S0[v], S0[Pin])))); });
+      if (pt.tail) {
+        const { tUp, tLo, tSpine, e, Ps, c: ct } = pt.tail;
+        const TL = q => rotate(q, S0[Pin], a3, A4), TLd = q => rotate(q, [0, 0, 0], a3, A4);
+        const TUd = q => rotate(Rd(q, phi), [0, 0, 0], b3, A1), TU = q => rotate(Rp(q, phi), S0[Pin], b3, A1);
+        const aT = TLd(e), bT = TUd(e), sT = TLd([1, 0, 0]), P1 = TL(Ps);
+        const gT = dot(aT, bT), abT = cross(aT, bT), xT = ct / (1 + gT);
+        const zT = len(abT) < 1e-9 ? 0 : Math.sqrt(Math.max(0, 1 - 2 * ct * ct / (1 + gT))) / len(abT);
+        const bT0 = mul(add(aT, bT), xT), cT = [add(bT0, mul(abT, zT)), sub(bT0, mul(abT, zT))];
+        const dT = len(sub(cT[0], sT)) >= len(sub(cT[1], sT)) ? cT[0] : cT[1];
+        const aL = angleAbout(aT, sT, dT), aU = angleAbout(bT, TUd([1, 0, 0]), dT);
+        tLo.forEach(v => { T[v] = rotate(TL(S0[v]), P1, aT, aL); });
+        tUp.forEach(v => { T[v] = rotate(TU(S0[v]), P1, bT, aU); });
+        tSpine.forEach(v => { T[v] = add(P1, mul(dT, len(sub(S0[v], Ps)))); });
+      }
       pt.dLast = d;
     }
     return T;
@@ -1363,6 +1403,8 @@ const HIND_X = -0.35, HEAD_X = 0.3;       // where the creases leave the back
   const Tend = clone(S0);
   for (const pt of PTS) {
     [...pt.tipUp, ...pt.tipLo, ...pt.spine].forEach(v => { Tend[v] = reflectIn(S0[v], S0[pt.Pin], pt.a3); });
+    if (pt.tail) { const { tUp, tLo, tSpine, e, Ps } = pt.tail;
+      [...tUp, ...tLo, ...tSpine].forEach(v => { Tend[v] = reflectIn(reflectIn(S0[v], Ps, e), S0[pt.Pin], pt.a3); }); }
     const dEnd = norm(sub(Tend[pt.C], S0[pt.Pin]));
     console.log(`${pt.name}: last sampled tip direction is ${(Math.acos(Math.min(1, dot(pt.dLast, dEnd))) / DEG).toFixed(1)} deg from the flat result`);
   }
