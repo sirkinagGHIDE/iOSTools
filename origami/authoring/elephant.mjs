@@ -1651,12 +1651,15 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       const oO = allFaces().map(f => (inner.has(f) ? oOi[f].map(x => Math.sign(x) * oIn) : oOs[f])), oC = local(Tend, perCorner(LG), mS + 1 + mI / 2);
       const Q1v = vertsOf(B).find(v => onL(v, P1) && !mvSet.has(faces.findIndex(fv => fv.includes(v)))) ?? vertsOf(B).find(v => onL(v, P1));
       const arrow = { from: Ct, axis: [vertsOf(B).find(v => xyEq(Sc[v], P1)), Q1v], angle: 170 };
+      const sq = Math.min(1, 1 / Math.max(...[...inner].flatMap(f => oC[f].map(Math.abs))));
       states.forEach((T, i) => {
         const w = smooth((i + 1) / (states.length + 1));
         // the bend and the nose fold against each other along their creases: offsets that differ
-        // between them would split those creases, so they carry none while they turn
+        // between them would split those creases, so they carry almost none while they turn
         const kO = i === 0 ? 1 : 0, kC = smooth((w - 0.8) / 0.2);
-        const o = allFaces().map(f => (inner.has(f) ? oO[f].map((x, j) => x * kO + oC[f][j] * kC) : oO[f].map((x, j) => x + (oC[f][j] - x) * w)));
+        // the trunk is two layers back to back in each half: they keep their closed order, squeezed
+        // to within a layer of each other, so they do not flicker and the creases barely split
+        const o = allFaces().map(f => (inner.has(f) ? oO[f].map((x, j) => (kO ? x : oC[f][j] * (sq + (1 - sq) * kC))) : oO[f].map((x, j) => x + (oC[f][j] - x) * w)));
         kfWith(st25, T, o, { duration: 3.0 / states.length, ...(i ? { chain: true } : { arrows: [arrow] }) });
       });
       positionsKF(st25, Tend, { kf: { duration: 3.0 / states.length, chain: true }, levels: compactLevels(LG, Tend) });
