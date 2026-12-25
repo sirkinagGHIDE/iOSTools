@@ -1765,6 +1765,23 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
         .filter(e => edgeFaces[e].some(f => inner.has(f)))
         .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => mvSet.has(f)) ? 'M' : 'V' }));
       exposedColors(S, levels, 'trunk and nose');
+
+      // (26) stand it up: the whole model turns a quarter turn about its length onto its feet.
+      // A rigid turn: each corner keeps its offset along its face's normal. It stops just short
+      // of upright (STAND deg) so every face keeps a definite up side.
+      const STAND = 88, base = S, xs = base.map(p => p[0]), ys = base.map(p => p[1]), zs = base.map(p => p[2]);
+      const ctr = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2];
+      const st26 = step({
+        title: 'Stand it up',
+        instruction: 'Stand the elephant on its feet, the trunk hanging down in front and the tail behind.',
+        camera: cam([0.25, -2.1, 0.75], [0.1, 0.0, 0.25]),
+      });
+      const NS = 12;
+      for (let i = 1; i <= NS; i++) {
+        const th = STAND * DEG * smooth(i / NS);
+        const T = base.map(p => rotate(p, ctr, [1, 0, 0], th));
+        kfWith(st26, T, oC, { duration: 2.0 / NS, ...(i > 1 ? { chain: true } : {}) });
+      }
     }
   }
   }
