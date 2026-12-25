@@ -1555,7 +1555,6 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
     const Tend = clone(S0c);
     [...tipUp, ...tipLo, ...spine].forEach(v => { Tend[v] = reflectIn(S0c[v], S0c[Pin], a3); });
     const lvFinal = compactLevels(physLevels(states.at(-1), Tend, lvEnd, states.slice(Math.ceil(states.length / 3) - 1)), Tend);
-    const lvOpen = levels.slice();
     const arrow = { from: Ct, axis: [Pin, Qlo], angle: upAngle(S[Ct], S[Pin], S[Qlo], 170) };
     // Layer offsets along each face's own normal, blended from the open stack to the closed
     // one: a rigid half keeps the sign of its offset all the way round, so the standing half
@@ -1568,21 +1567,26 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
     const cS = groupCompact(statF), cT = groupCompact(tail), cM = groupCompact(movF);
     const mS = Math.max(...cS.values()), mT = Math.max(...cT.values());
     const LG = allFaces().map(f => (cS.has(f) ? cS.get(f) : cT.has(f) ? mS + 1 + cT.get(f) : mS + mT + 2 + cM.get(f)));
-    // the body that stays put takes the draped heights the held poses show, so it does not swell
-    // while the rear moves; the rear and the tail keep whole-face layer offsets
-    const perCorner = L => allFaces().map(f => faces[f].map(() => L[f]));
-    const stat = new Set(statF), pick = (d, l) => allFaces().map(f => (stat.has(f) ? d[f] : l[f]));
-    const zO = Math.max(...lvOpen) + 1, zC = mS + 1 + mT / 2;
-    const oO = pick(local(S, Hheld, zO), local(S, perCorner(lvOpen), zO));
-    const oC = pick(local(Tend, drape(Tend, LG, CENTER), zC), local(Tend, perCorner(LG), zC));
+    // Heights: the body that stays put keeps exactly the heights it rests at before the step; the
+    // rear and the tail start from theirs and end draped on it. All offsets are measured from one
+    // plane, the middle of the hinge, so the turning half pivots about its own crease instead of
+    // first rising off the table as a block.
+    const stat = new Set(statF);
+    const hS = Hheld, lvClosed = seamLevels(compactLevels(LG, Tend), Tend);
+    const hE = drape(Tend, lvClosed, CENTER, new Map(statF.map(f => [f, hS[f]])));
+    const onHinge = v => Math.abs(cross2(sub2(S0c[Qlo], S0c[Pin]), sub2(S0c[v], S0c[Pin]))) < 1e-7;
+    const hingeH = movF.flatMap(f => faces[f].map((v, j) => (onHinge(v) ? hS[f][j] : null)).filter(x => x !== null));
+    const Z = (Math.min(...hingeH) + Math.max(...hingeH)) / 2;
+    const oO = local(S, hS, Z), oC = local(Tend, hE, Z);
     states.forEach((T, i) => {
       const w = smooth((i + 1) / (states.length + 1));
       const k = 1 - smooth(w / 0.3) * smooth((1 - w) / 0.3);      // the turning tail passes between the halves with no offset
       const o = allFaces().map(f => oO[f].map((x, j) => (x + (oC[f][j] - x) * w) * (tailSet.has(f) ? k : 1)));
       kfWith(st23, T, o, { duration: 2.6 / states.length, ...(i ? { chain: true } : { arrows: [arrow] }) });
     });
-    positionsKF(st23, Tend, { kf: { duration: 2.6 / states.length, chain: true, center: true }, levels: compactLevels(LG, Tend) });
-    Hheld = drape(S, levels, CENTER);
+    // the body that stays put keeps its heights through the step and in the closed pose
+    positionsKF(st23, Tend, { kf: { duration: 2.6 / states.length, chain: true, center: true, freeze: statF }, levels: compactLevels(LG, Tend) });
+    heldAfterFreeze(S0c, f => stat.has(f));
     st23.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => xyEq(S0c[v], P) || onL(v)) && edgeFaces[e].some(f => tailSet.has(f)))
       .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => movedSet.has(f)) ? 'M' : 'V' }));
     exposedColors(S, levels, 'tail');
