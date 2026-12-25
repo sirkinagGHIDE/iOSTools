@@ -104,7 +104,7 @@ const LAYER = +fs.readFileSync(HTML, 'utf8').match(/const LAYER_EPS = ([0-9.]+);
 const SETTLE_FROM = 12, MAX_TILT = 5, RAMP_TILT = 60, GRAVITY = 0.01;
 // While the legs are folded out (steps 12-13) they stand off the stack slightly upward, as
 // stiff paper does, instead of sagging to the table: at most LEG_UP degrees, from the crease.
-const LEGS_UP_STEPS = new Set([12, 13]), LEG_UP = 3;
+const LEGS_UP_STEPS = new Set([12, 13]), LEG_UP = 5, LEG_LIFT = 0.1;
 function run() {
 const SETTLE = [];          // keyframes whose end state gets corner levels (see settleCorners)
 const RAMP_FACES = new Set(), SPLITS = [], RAMP_PIECE = new Map(), LEG_FACES = new Set();
@@ -1344,8 +1344,11 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
       return out;
     };
     const legC = new Set();
-    if (legsUp) faces.forEach((fv, f) => { if (LEG_FACES.has(f)) { const [c0, c1] = ends(f); for (let c = c0; c < c1; c++) legC.add(c); } });
-    const lp = ['Minimize', ' obj: ' + ties.map((_, k) => `t${k}`).join(' + ') + ' ' + allIdx(nC).map(c => (legC.has(c) ? `- ${GRAVITY} h${c}` : `+ ${GRAVITY} h${c}`)).join(' '), 'Subject To'];
+    // the leg past its steep strip is lifted, gently: the strip still only climbs as far as the
+    // paper under the leg makes it
+    if (legsUp) faces.forEach((fv, f) => { if (LEG_FACES.has(f) && !rampFaces.has(f)) pieces[f].polys.forEach((pg, k) => { if (rampPiece.get(f) !== k) pg.forEach(i => legC.add(off[f] + i)); }); });
+    legC.forEach(c => { if (faces.some((fv, f) => rampPiece.has(f) && c >= off[f] && c < ends(f)[1] && pieces[f].polys[rampPiece.get(f)].some(i => off[f] + i === c))) legC.delete(c); });
+    const lp = ['Minimize', ' obj: ' + ties.map((_, k) => `t${k}`).join(' + ') + ' ' + allIdx(nC).map(c => (legC.has(c) ? `- ${GRAVITY * LEG_LIFT} h${c}` : `+ ${GRAVITY} h${c}`)).join(' '), 'Subject To'];
     const term = (w, c) => `${w >= 0 ? '+' : '-'} ${Math.abs(w).toFixed(9)} h${c}`;
     let r = 0;
     for (let i = 0; i < tri.length; i++) for (let j = i + 1; j < tri.length; j++) {
@@ -1368,7 +1371,7 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
     ties.forEach(([E, F], k) => { lp.push(` ta${k}: t${k} ${ex(E, -1)} ${ex(F, 1)} >= 0`, ` tb${k}: t${k} ${ex(E, 1)} ${ex(F, -1)} >= 0`); });
     let s = 0;
     faces.forEach((fv, f) => free[f] && pieces[f].polys.forEach((pg, k) => {
-      const K = legsUp && LEG_FACES.has(f) ? kU : rampFaces.has(f) || rampPiece.get(f) === k ? kR : kT;
+      const K = rampFaces.has(f) || rampPiece.get(f) === k ? kR : legsUp && LEG_FACES.has(f) ? kU : kT;
       for (let i = 0; i < pg.length; i++) for (let j = i + 1; j < pg.length; j++) {
         const a = off[f] + pg[i], b = off[f] + pg[j];
         const m = (K * Math.hypot(pos[a][0] - pos[b][0], pos[a][1] - pos[b][1])).toFixed(6);
