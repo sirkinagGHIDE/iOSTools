@@ -3,93 +3,153 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f4f1ec">
+<meta name="theme-color" content="#f7f2e8">
 <title>Origami 3D — animated instructions</title>
 <style>
+  /* Japanese minimalist: washi paper, sumi ink, one vermilion accent. The scene is a painted
+     summer sky over a soft meadow. */
   :root {
-    --bg: #f4f1ec;
-    --panel: #ffffff;
-    --line: #e4ded4;
-    --text: #1f1c19;
-    --muted: #7a7268;
-    --accent: #1f6feb;
+    --washi: #f7f2e8;
+    --washi-2: #efe7d8;
+    --line: #e2d9c8;
+    --sumi: #2b2723;
+    --usuzumi: #8b8177;
+    --shu: #c4513a;
+    --ai: #34506f;
+    --serif: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", "Shippori Mincho", Georgia, "Times New Roman", serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overscroll-behavior: none; }
   body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    -webkit-font-smoothing: antialiased;
-    overflow: hidden;
+    background: var(--washi); color: var(--sumi);
+    font-family: var(--sans); -webkit-font-smoothing: antialiased; overflow: hidden;
   }
   #app { display: flex; width: 100vw; height: 100dvh; }
-  #viewport { position: relative; flex: 1; min-width: 0; min-height: 0; }
-  #viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-  .overlay { position: absolute; display: flex; gap: 8px; align-items: center; }
+
+  /* ---- the scene: sky behind a transparent canvas ---- */
+  #viewport {
+    position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden;
+    background:
+      radial-gradient(ellipse 22% 9% at 18% 22%, rgba(255,255,255,.95) 0 40%, rgba(255,255,255,0) 72%),
+      radial-gradient(ellipse 14% 8% at 26% 17%, rgba(255,255,255,.95) 0 38%, rgba(255,255,255,0) 72%),
+      radial-gradient(ellipse 12% 6% at 11% 25%, rgba(255,255,255,.9) 0 35%, rgba(255,255,255,0) 72%),
+      radial-gradient(ellipse 26% 7% at 20% 28%, rgba(214,222,236,.55) 0 30%, rgba(214,222,236,0) 75%),
+      radial-gradient(ellipse 18% 7% at 74% 13%, rgba(255,255,255,.9) 0 38%, rgba(255,255,255,0) 72%),
+      radial-gradient(ellipse 11% 6% at 82% 9%, rgba(255,255,255,.92) 0 38%, rgba(255,255,255,0) 72%),
+      radial-gradient(ellipse 20% 5% at 77% 18%, rgba(210,218,234,.5) 0 30%, rgba(210,218,234,0) 75%),
+      radial-gradient(ellipse 9% 3.5% at 52% 34%, rgba(255,255,255,.75) 0 35%, rgba(255,255,255,0) 75%),
+      radial-gradient(ellipse 60% 40% at 85% 0%, rgba(255,246,220,.55), rgba(255,246,220,0) 70%),
+      linear-gradient(to bottom, #8fbfdc 0%, #b4d6e7 30%, #d8e9ec 52%, #efeedd 70%, #f2ecd9 100%);
+  }
+  #viewport canvas { position: relative; display: block; width: 100%; height: 100%; touch-action: none; }
+  .overlay { position: absolute; display: flex; gap: 8px; align-items: center; z-index: 2; }
   #ov-tr { top: 12px; right: 12px; }
   #ov-bl { left: 12px; bottom: 12px; }
-  #panel {
-    width: 340px; flex-shrink: 0; overflow-y: auto;
-    background: var(--panel); border-left: 1px solid var(--line);
-    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
-    display: flex; flex-direction: column; gap: 14px;
+  #resetView {
+    min-height: 36px; padding: 0 14px; font-size: 13px; letter-spacing: .04em;
+    background: rgba(247,242,232,.82); border: 1px solid rgba(43,39,35,.12); border-radius: 999px;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); color: var(--sumi);
   }
+  /* shown only when a model fails its checks */
+  .badge { display: none; font-size: 12px; padding: 6px 10px; border-radius: 999px;
+           background: rgba(247,242,232,.9); border: 1px solid #e7b3a8; color: #a3321f; }
+  .badge.bad { display: inline-block; }
+
+  /* ---- the panel: washi ---- */
+  #panel {
+    width: 360px; flex-shrink: 0; overflow-y: auto;
+    background-color: var(--washi);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45  0 0 0 0 .38  0 0 0 0 .28  0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    border-left: 1px solid var(--line);
+    padding: 22px 22px calc(18px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .hanko {
+    width: 30px; height: 30px; flex: none; display: grid; place-items: center;
+    background: var(--shu); color: #fbf3e6; border-radius: 4px; font: 600 17px/1 var(--serif);
+    box-shadow: inset 0 0 0 2px rgba(251,243,230,.35);
+  }
+  .brand-name { font: 500 19px/1 var(--serif); letter-spacing: .12em; }
+  .brand-sub { font: 12px/1 var(--serif); color: var(--usuzumi); letter-spacing: .3em; margin-left: auto; }
+
+  /* model tabs: one tap */
+  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+  .tab {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    min-height: 62px; padding: 6px 4px; border-radius: 10px;
+    background: transparent; border: 1px solid var(--line); color: var(--usuzumi);
+  }
+  .tab .kanji { font: 500 21px/1 var(--serif); color: var(--sumi); opacity: .55; }
+  .tab .name { font-size: 11.5px; letter-spacing: .06em; }
+  .tab[aria-selected="true"] { background: #fffaf1; border-color: rgba(196,81,58,.55); color: var(--sumi);
+                               box-shadow: 0 1px 0 rgba(43,39,35,.04), inset 0 -2px 0 var(--shu); }
+  .tab[aria-selected="true"] .kanji { opacity: 1; color: var(--shu); }
+
   select, button {
-    font: inherit; color: var(--text);
-    border: 1px solid var(--line); background: #fff; border-radius: 10px;
+    font: inherit; color: var(--sumi);
+    border: 1px solid var(--line); background: #fffaf1; border-radius: 10px;
     min-height: 44px; padding: 0 12px;
+  }
+  select {
+    -webkit-appearance: none; appearance: none; width: 100%;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238b8177' stroke-width='1.4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 14px center; padding-right: 36px;
+    font-size: 15px;
   }
   button, select, label, input { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   button { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  button:disabled { opacity: .4; cursor: default; }
-  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  button:active { background: #f1ede6; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.primary:active { filter: brightness(.92); }
-  .meta { font-size: 13px; color: var(--muted); letter-spacing: .02em; text-transform: uppercase; }
-  h2 { margin: 2px 0 0; font-size: 20px; line-height: 1.25; }
-  #instruction { margin: 0; line-height: 1.45; }
-  .scrub { position: relative; height: 22px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
-  .progress { flex: 1; height: 6px; background: #eee8df; border-radius: 3px; overflow: hidden; }
-  .progress > div { height: 100%; width: 0; background: var(--accent); }
-  .knob { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%;
-          background: #fff; border: 2px solid var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.2); pointer-events: none; }
-  .transport { display: flex; flex-direction: column; gap: 8px; background: var(--panel); }
+  button:disabled { opacity: .35; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--ai); outline-offset: 2px; }
+  button:active { background: var(--washi-2); }
+  button.primary { background: var(--sumi); border-color: var(--sumi); color: #fbf6ec; letter-spacing: .06em; }
+  button.primary:active { background: #45403a; }
+
+  .meta { font: 12px/1 var(--serif); color: var(--shu); letter-spacing: .28em; text-transform: uppercase; }
+  h2 { margin: 8px 0 0; font: 500 22px/1.3 var(--serif); letter-spacing: .02em; }
+  #instruction { margin: 0; line-height: 1.75; color: #3d3833; font-size: 15px; }
+  .rule { height: 1px; background: linear-gradient(to right, var(--line), rgba(226,217,200,0)); border: 0; margin: 0; }
+
+  .scrub { position: relative; height: 26px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
+  .progress { flex: 1; height: 2px; background: var(--line); border-radius: 1px; overflow: hidden; }
+  .progress > div { height: 100%; width: 0; background: var(--sumi); }
+  .knob { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+          background: var(--shu); box-shadow: 0 0 0 4px rgba(196,81,58,.14); pointer-events: none; }
+  .transport { display: flex; flex-direction: column; gap: 8px; background: transparent; }
   .phase-row { display: flex; justify-content: space-between; }
+  .phase { font: 12px/1 var(--serif); color: var(--usuzumi); letter-spacing: .12em; }
   .row { display: flex; gap: 8px; }
   .row > * { flex: 1; min-width: 0; }
-  .row > #modelSelect { flex: 0 1 38%; }
   #playBtn { flex: 1.3; }
-  .keys { font-size: 12px; color: var(--muted); line-height: 1.7; }
-  .keys kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #faf8f5; color: var(--text); }
+  .keys { font-size: 12px; color: var(--usuzumi); line-height: 1.8; }
+  .keys kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #fffaf1; color: var(--sumi); }
   @media (pointer: coarse) { .keys { display: none; } }
-  label.inline { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-  input[type=range] { flex: 1; }
-  input[type=checkbox] { width: 22px; height: 22px; }
-  .legend { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
-  .legend svg { vertical-align: middle; margin-right: 8px; }
-  .badge {
-    font-size: 11px; padding: 5px 9px; border-radius: 999px; opacity: .8;
-    background: rgba(255,255,255,.85); border: 1px solid var(--line);
-  }
-  .badge.ok { color: #1a7f37; }
-  .badge.bad { color: #b42318; border-color: #f2b8b5; }
-  .phase { font-size: 12px; color: var(--muted); }
-  #err { display: none; position: absolute; inset: 0; padding: 24px; background: #fff; color: #b42318; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 13px; }
+  label.inline { display: flex; align-items: center; gap: 12px; min-height: 40px; font-size: 14px; color: #4a443e; }
+  input[type=range] { flex: 1; accent-color: var(--shu); }
+  input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--shu); }
+  .legend { display: flex; flex-direction: column; gap: 7px; font-size: 13px; color: var(--usuzumi); }
+  .legend svg { vertical-align: middle; margin-right: 10px; }
+  #err { display: none; position: absolute; inset: 0; z-index: 3; padding: 24px; background: var(--washi); color: #a3321f; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 13px; }
+
   @media (max-width: 760px), (orientation: portrait) and (max-width: 1024px) {
     #app { flex-direction: column; }
-    #viewport { flex: 0 0 52dvh; }
-    #panel { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--line); padding: 12px 14px 0; gap: 10px; }
-    h2 { font-size: 18px; }
-    #instruction { font-size: 15px; }
+    #viewport { flex: 0 0 50dvh; }
+    #panel { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--line); padding: 14px 16px 0; gap: 12px; }
+    .brand { display: none; }
+    .tab { min-height: 54px; }
+    h2 { font-size: 19px; margin-top: 6px; }
+    #instruction { font-size: 15px; line-height: 1.65; }
     /* the play controls stay on screen while the text scrolls */
-    .transport { position: sticky; bottom: 0; z-index: 1; margin: 0 -14px; padding: 8px 14px calc(10px + env(safe-area-inset-bottom));
-                 border-top: 1px solid var(--line); box-shadow: 0 -6px 12px -10px rgba(0,0,0,.25); }
+    .transport { position: sticky; bottom: 0; z-index: 1; margin: 0 -16px; padding: 8px 16px calc(10px + env(safe-area-inset-bottom));
+                 background: rgba(247,242,232,.94); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+                 border-top: 1px solid var(--line); }
     .legend { padding-bottom: 8px; }
   }
   @media (orientation: landscape) and (max-height: 520px) {
-    #panel { width: 320px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); gap: 8px; }
+    #panel { width: 330px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); gap: 9px; }
+    .brand { display: none; }
+    .tab { min-height: 44px; flex-direction: row; gap: 6px; }
     .transport button { padding: 0 6px; font-size: 15px; }
     h2 { font-size: 17px; }
     #instruction { font-size: 14px; }
@@ -113,10 +173,9 @@
     <div id="err"></div>
   </div>
   <aside id="panel">
-    <div class="row">
-      <select id="modelSelect" aria-label="Model"></select>
-      <select id="stepSelect" aria-label="Jump to step"></select>
-    </div>
+    <div class="brand"><span class="hanko" aria-hidden="true">折</span><span class="brand-name">Origami</span><span class="brand-sub" lang="ja">折り紙</span></div>
+    <div class="tabs" id="modelTabs" role="tablist" aria-label="Model"></div>
+    <select id="stepSelect" aria-label="Jump to step"></select>
     <div>
       <div class="meta" id="stepMeta">Step – / –</div>
       <h2 id="stepTitle"></h2>
@@ -133,6 +192,7 @@
         <button id="nextBtn" aria-label="Next step">Next ▶</button>
       </div>
     </div>
+    <hr class="rule">
     <label class="inline">Speed <input id="speed" type="range" min="0.25" max="2" step="0.25" value="1"><span id="speedVal">1×</span></label>
     <label class="inline"><input id="showAll" type="checkbox"> Show all creases</label>
     <div class="legend">
@@ -846,18 +906,20 @@ function validatorSelfTest() {
 /* =====================================================================
    RENDERER
    ===================================================================== */
-const COLORS = { front: 0xc8372d, back: 0xf3ead8, crease: 0x1d1a17, arrow: 0x1f6feb, table: 0xe8e3da };
+const COLORS = { front: 0xc8372d, back: 0xf3ead8, crease: 0x1d1a17, arrow: 0x34506f, table: 0xd3e4a8, horizon: 0xeef0d8 };
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
 const viewportEl = document.getElementById('viewport');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setClearColor(0x000000, 0);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 viewportEl.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xf4f1ec);
+// the sky is painted behind the canvas (CSS); the meadow fades into it toward the horizon
+scene.fog = new THREE.Fog(COLORS.horizon, 5, 11);
 const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 60);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -865,8 +927,8 @@ controls.minDistance = 1.2;
 controls.maxDistance = 12;
 controls.maxPolarAngle = Math.PI * 0.49;
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0xd9d0c3, 1.1));
-const sun = new THREE.DirectionalLight(0xffffff, 1.7);
+scene.add(new THREE.HemisphereLight(0xf2f7ff, 0xd8d6b8, 1.1));
+const sun = new THREE.DirectionalLight(0xfff3dc, 1.75);
 sun.position.set(-2.2, 6, 3.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
@@ -1185,7 +1247,7 @@ function buildArrow(M, op, s0, viewDir, shift = [0, 0, 0]) {
    APP — timeline, UI, camera
    ===================================================================== */
 const ui = {
-  modelSelect: document.getElementById('modelSelect'),
+  modelTabs: document.getElementById('modelTabs'),
   stepSelect: document.getElementById('stepSelect'),
   stepMeta: document.getElementById('stepMeta'),
   stepTitle: document.getElementById('stepTitle'),
@@ -1227,12 +1289,14 @@ function loadModel(id) {
   const res = validateModel(M);
   reportValidation(M, res);
   const n = res.violations.length;
-  ui.badge.textContent = n ? `Validator: ${n} warning${n > 1 ? 's' : ''} — see console` : `Validator: OK (${res.checks} states)`;
+  // the checks run on every load; the badge shows only if a model fails them
+  ui.badge.textContent = n ? `Check: ${n} warning${n > 1 ? 's' : ''} — see console` : `Validator: OK (${res.checks} states)`;
+  app.validation = { ok: !n, checks: res.checks, violations: n };
   ui.badge.className = 'badge ' + (n ? 'bad' : 'ok');
   ui.stepSelect.innerHTML = '';
   M.steps.forEach((st, i) => ui.stepSelect.add(new Option(`${i + 1}. ${st.src.title || 'Step ' + (i + 1)}`, i)));
   app.modelId = id;
-  ui.modelSelect.value = id;
+  ui.modelTabs.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.id === id ? 'true' : 'false'));
   const m = /step-(\d+)/.exec(location.hash);
   const sameModel = hashModel() === id;
   setStep(m && sameModel ? +m[1] - 1 : 0, true);
@@ -1447,8 +1511,15 @@ function renderState() {
 }
 
 // ---- UI wiring ----
-for (const id in MODELS) ui.modelSelect.add(new Option(MODELS[id].name, id));
-ui.modelSelect.onchange = () => loadModel(ui.modelSelect.value);
+const KANJI = { flappingBird: '鶴', spider: '蜘蛛', elephant: '象' };
+for (const id in MODELS) {
+  const t = document.createElement('button');
+  t.className = 'tab'; t.dataset.id = id; t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', 'false');
+  t.innerHTML = `<span class="kanji" lang="ja" aria-hidden="true">${KANJI[id] || MODELS[id].name[0]}</span><span class="name"></span>`;
+  t.querySelector('.name').textContent = MODELS[id].name;
+  t.onclick = () => { if (app.modelId !== id) loadModel(id); };
+  ui.modelTabs.appendChild(t);
+}
 ui.stepSelect.onchange = () => setStep(+ui.stepSelect.value);
 ui.prev.onclick = () => setStep(app.stepIdx - 1);
 ui.next.onclick = () => setStep(app.stepIdx + 1);
@@ -1518,7 +1589,7 @@ window.addEventListener('keydown', e => {
   e.preventDefault();
 });
 // Dropdowns give focus back after a choice, so the arrow keys step again at once.
-[ui.stepSelect, ui.modelSelect].forEach(sel => sel.addEventListener('change', () => sel.blur()));
+ui.stepSelect.addEventListener('change', () => ui.stepSelect.blur());
 // Don't leave buttons focused, so Space never double-fires (button click + pause).
 document.querySelectorAll('button').forEach(b => b.addEventListener('click', () => b.blur()));
 
