@@ -16,8 +16,9 @@
    layers it folds (requireCut); the first time, the crease is mapped back to the flat
    sheet and the whole sequence is recomputed with the refined pattern.
 
-   16 steps here for the source's 14: the kite base takes two (the diagonal is creased
-   first), and the last is split into folding in half and opening the wings.
+   17 steps here for the source's 14: the kite base takes two (the diagonal is creased
+   first), the model is turned over before folding it in half, and the last step is split
+   into folding in half and opening the wings.
    Where the animation differs from the photos:
    - Source steps 6-7 (reverse folds): with stiff paper the creases meeting at the top and
      bottom points of the diamond can only fold together from the open sheet, so the kite
@@ -91,8 +92,8 @@ const P2_SQ = [D_FOLD, -Math.tan(K22) * (TAIL_X - D_FOLD)];    // lower corner w
 const K1_ANG = Math.atan2(P1_SQ[1] - Y_SQ[1], (2 * D_FOLD - C_FOLD) - D_FOLD);
 const K2_ANG = K1_ANG + (180 - (90 - 11.25)) * DEG;
 const K2_DIR = [Math.cos(K2_ANG), Math.sin(K2_ANG)];
-const WING_A = [s - 2, 0];                                     // step 16: the wing crease runs from the front point A
-const TAIL_CUT = 0.18;                                            // steps 15-16: tail faces split just behind the pleat (x = C_FOLD)
+const WING_A = [s - 2, 0];                                     // step 17: the wing crease runs from the front point A
+const TAIL_CUT = 0.18;                                            // steps 16-17: tail faces split just behind the pleat (x = C_FOLD)
 const WING_B = [0.276, (TAIL_X - 0.276) * Math.tan(L11)];      // to B on the tail's edge
 
 /* ---------------- crease pattern ---------------- */
@@ -271,10 +272,14 @@ function positionsKF(st, T, opts = {}) {
   S = T; allStates.push(S); midStates.push(T);
   return kf;
 }
+// opts.dir: 'horizontal' (default, about a vertical line: left and right swap) or
+// 'vertical' (about a horizontal line: near and far swap), as the page turns it.
 function turnOverKF(st, opts = {}) {
+  const vert = opts.dir === 'vertical';
   const xs = S.map(p => p[0]), cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-  const T = S.map(p => [2 * cx - p[0], p[1], -p[2] || 0]);
-  st.keyframes.push({ turnOver: 'horizontal', ...opts.kf });
+  const ys = S.map(p => p[1]), cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const T = S.map(p => (vert ? [p[0], 2 * cy - p[1], -p[2] || 0] : [2 * cx - p[0], p[1], -p[2] || 0]));
+  st.keyframes.push({ turnOver: vert ? 'vertical' : 'horizontal', ...opts.kf });
   const lv = sigma.map((sg, f) => sg * (faceNormal(S, f)[2] >= 0 ? 1 : -1));
   const lo = Math.min(...lv), hi = Math.max(...lv);
   sigma = lv.map((l, f) => (lo + hi - l) * (faceNormal(T, f)[2] >= 0 ? 1 : -1));
@@ -742,7 +747,19 @@ function finFold(st, sgn) {
   finFold(st, -1);
 }
 
-/* ---------------- STEPS 15-16 — fold in half, open the wings ----------------
+/* ---------------- STEP 15 — turn over ----------------
+   About the centre line, so the nose stays on the left: the folds of steps 9-14 go to the
+   underside, and folding in half then closes them inside the body. */
+{
+  const st = step({
+    title: 'Turn over',
+    instruction: 'Turn the model over from top to bottom, keeping the nose on the left.',
+    camera: cam([0.3, -3.4, 2.6], [0.3, 0, 0.3]),
+  });
+  turnOverKF(st, { dir: 'vertical', kf: { duration: 1.2 } });
+}
+
+/* ---------------- STEPS 16-17 — fold in half, open the wings ----------------
    The flat folded-in-half state (lower half behind) is computed but never shown lying flat:
    a mountain fold on the table would push the lower half through it. Instead the halves
    close like a tent resting on its two edges, ending upright with the back on top. Then the
@@ -850,13 +867,13 @@ let HALF;
     });
     return R.map(p => [p[0], p[1], p[2] - zmin]);
   };
-  // STEP 15: a tent on its two edges, closing from flat (a = 0) to upright (a = pi)
+  // STEP 16: a tent on its two edges, closing from flat (a = 0) to upright (a = pi)
   const N15 = 14;
   for (let i = 1; i <= N15; i++) {
     const a = Math.PI * smooth(i / N15);
     positionsKF(st15, rest(pose(-a / 2, a / 2, 0)), { kf: { duration: 1.8 / N15, ...(i > 1 ? { chain: true } : {}) }, sigma: sig });
   }
-  // STEP 16
+  // STEP 17
   const st = step({
     title: 'Open the wings',
     instruction: 'Valley fold each side down along the line from the front point to the base of the tail, so the wings spread out flat and the back stands up as a fin.',
