@@ -163,7 +163,7 @@ const LAYER = +fs.readFileSync(path.join(HERE, '..', 'index.html'), 'utf8').matc
 function main() {
 buildCP(CUTS);
 const SETTLE = [];
-function record(kf) { if (steps.length >= SETTLE_FROM && !kf.noSettle) SETTLE.push({ kf, T: S, levels: levels.slice() }); }
+function record(kf) { if (steps.length >= SETTLE_FROM && !kf.noSettle) SETTLE.push({ kf, T: S, levels: levels.slice(), center: !!kf.center }); }
 
 /* ---------------- state helpers ---------------- */
 const clone = S => S.map(p => p.slice());
@@ -1184,7 +1184,9 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
   const Rd = (d, phi) => rotate(d, [0, 0, 0], axK, -phi * DEG);
   // Draped heights (layers) of the closed model now and after the fold; the hinge sits in
   // the middle of the thickness, so both halves rest on the table when the model is open.
-  const drape = (T, L) => { const probe = { kf: {}, T, levels: L };
+  // center: the model lies folded in half on its side: thin parts rest in the middle of its
+  // thickness, between the halves, not on the table. fixed: faces whose corner heights are given.
+  const drape = (T, L, center = false, fixed = null) => { const probe = { kf: {}, T, levels: L, center, fixed };
     settleCorners([probe], faces, edges, edgeFaces, new Set(), faceNormal, renderPieces(faces, []), new Map());
     const d = new Map((probe.kf.corners || []).map(([f, ...c]) => [f, c]));
     return allFaces().map(f => faces[f].map((_, j) => L[f] + (d.get(f)?.[j] ?? 0))); };
@@ -1389,7 +1391,7 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
     console.log(`${pt.name}: last sampled tip direction is ${(Math.acos(Math.min(1, dot(pt.dLast, dEnd))) / DEG).toFixed(1)} deg from the flat result`);
   }
   const lvFinal = seamLevels(physLevels(states.at(-1), Tend, lvEnd, states.slice(Math.ceil(states.length / 3) - 1)), Tend);
-  const hE = drape(Tend, lvFinal), zmE = meet(hE, tipAll);
+  const hE = drape(Tend, lvFinal, true), zmE = meet(hE, tipAll);
   const arrows = PTS.map(pt => ({ from: pt.C, axis: [pt.Pin, pt.Qlo], angle: upAngle(S0[pt.C], S0[pt.Pin], S0[pt.Qlo], 170) }));
   states.forEach((T, i) => {
     const w = (i + 1) / (states.length + 1), phi = phis[i], open = smooth((phi - 120) / 60);
@@ -1399,11 +1401,11 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
     // pieces of the points pass between the halves with no offset.
     const oS = mix(local(S0, apart(hS, zr, 1 - open, []), zr), local(Tlegs, hL, zr), open), oE = local(Tend, apart(hE, zr, 1 - open, tipAll), zr);
     // the turning pieces of the two halves of a point meet between the halves: no offset there
-    const k = 1 - smooth(w / 0.3) * smooth((1 - w) / 0.3);
+    const k = 1 - smooth(w / 0.1) * smooth((1 - w) / 0.3);
     const o = allFaces().map(f => oS[f].map((x, j) => (x + (oE[f][j] - x) * w) * (tipAll.includes(f) ? k : 1)));
     kfWith(st, T, o, { duration: 2.6 / states.length, ...(i ? { chain: true } : { arrows }) });
   });
-  positionsKF(st, Tend, { kf: { duration: 2.6 / states.length, chain: true }, levels: lvFinal });
+  positionsKF(st, Tend, { kf: { duration: 2.6 / states.length, chain: true, center: true }, levels: lvFinal });
   console.log(`reverse folds: draped ${Math.max(...hS.flat()).toFixed(1)} -> ${Math.max(...hE.flat()).toFixed(1)} layers, halves meet at ${zmS.toFixed(1)} / ${zmE.toFixed(1)}, open hinge ${zh.toFixed(1)}`);
   st.creases = PTS.flatMap(pt => edges.map((_, e) => e)
     .filter(e => pt.onL(edges[e][0]) && pt.onL(edges[e][1]) && edgeFaces[e].some(f => pt.tip.includes(f)))
@@ -1427,7 +1429,7 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
     const list = S.map((p, v) => v).filter(v => S[v][0] < HIND_X - 1e-7 && nearV.has(v)), pa = [HIND_X, 0, 0], pb = [HIND_X, 1, 0];
     if (list.some(v => farV.has(v))) throw new Error('rear: a moving vertex is also in the far half');
     const angle = valleyAngle(S, list, pa, pb, 180), T = applyHinge(S, list, pa, pb, angle * DEG), moved = facesOf(list);
-    hingeKF(st21, [{ list, pa, pb, angle }], { kf: { duration: 1.6 }, levels: compactLevels(stackFold(T, moved), T) });
+    hingeKF(st21, [{ list, pa, pb, angle }], { kf: { duration: 1.6, center: true }, levels: compactLevels(stackFold(T, moved), T) });
     st21.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => Math.abs(S[v][0] - HIND_X) < 1e-7) && edgeFaces[e].some(f => moved.includes(f))).map(e => ({ edge: edges[e], type: 'V' }));
     exposedColors(S, levels, 'rear kite');
 
@@ -1450,7 +1452,7 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
     });
     const fold = (list, pa, pb, dur, compact = true) => {
       const angle = valleyAngle(S, list, pa, pb, 180), T = applyHinge(S, list, pa, pb, angle * DEG), mv = facesOf(list);
-      hingeKF(st22, [{ list, pa, pb, angle }], { kf: { duration: dur }, levels: compact ? compactLevels(stackFold(T, mv), T) : stackFold(T, mv) });
+      hingeKF(st22, [{ list, pa, pb, angle }], { kf: { duration: dur, center: true }, levels: compact ? compactLevels(stackFold(T, mv), T) : stackFold(T, mv) });
       return mv;
     };
     const kiteF = allFaces().filter(f => faceCentroid(S, f)[0] < 0);
@@ -1557,15 +1559,15 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
     const perCorner = L => allFaces().map(f => faces[f].map(() => L[f]));
     const stat = new Set(statF), pick = (d, l) => allFaces().map(f => (stat.has(f) ? d[f] : l[f]));
     const zO = Math.max(...lvOpen) + 1, zC = mS + 1 + mT / 2;
-    const oO = pick(local(S, drape(S, lvOpen), zO), local(S, perCorner(lvOpen), zO));
-    const oC = pick(local(Tend, drape(Tend, LG), zC), local(Tend, perCorner(LG), zC));
+    const oO = pick(local(S, drape(S, lvOpen, true), zO), local(S, perCorner(lvOpen), zO));
+    const oC = pick(local(Tend, drape(Tend, LG, true), zC), local(Tend, perCorner(LG), zC));
     states.forEach((T, i) => {
       const w = smooth((i + 1) / (states.length + 1));
       const k = 1 - smooth(w / 0.3) * smooth((1 - w) / 0.3);      // the turning tail passes between the halves with no offset
       const o = allFaces().map(f => oO[f].map((x, j) => (x + (oC[f][j] - x) * w) * (tailSet.has(f) ? k : 1)));
       kfWith(st23, T, o, { duration: 2.6 / states.length, ...(i ? { chain: true } : { arrows: [arrow] }) });
     });
-    positionsKF(st23, Tend, { kf: { duration: 2.6 / states.length, chain: true }, levels: compactLevels(LG, Tend) });
+    positionsKF(st23, Tend, { kf: { duration: 2.6 / states.length, chain: true, center: true }, levels: compactLevels(LG, Tend) });
     st23.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => xyEq(S0c[v], P) || onL(v)) && edgeFaces[e].some(f => tailSet.has(f)))
       .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => movedSet.has(f)) ? 'M' : 'V' }));
     exposedColors(S, levels, 'tail');
@@ -1598,7 +1600,7 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       const ang = valleyAngle(S, hl, pa, pb, 180), mvH = facesOf(hl);
       const Sc = S, lvC = levels.slice();
       const Topen = applyHinge(S, hl, pa, pb, ang * DEG);
-      hingeKF(st24, [{ list: hl, pa, pb, angle: ang }], { kf: { duration: 1.6 }, levels: compactLevels(stackFold(Topen, mvH), Topen) });
+      hingeKF(st24, [{ list: hl, pa, pb, angle: ang }], { kf: { duration: 1.6, center: true }, levels: compactLevels(stackFold(Topen, mvH), Topen) });
       st24.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => Math.abs(S[v][0] - HX) < 1e-7) && edgeFaces[e].some(f => mvH.includes(f))).map(e => ({ edge: edges[e], type: 'V' }));
       exposedColors(S, levels, 'head opened');
       const lvO = levels.slice();
@@ -1690,8 +1692,8 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       // Heights: the layers that stay put keep exactly the heights they rest at before the step,
       // all through it and after; the trunk and the head that move rest on them at the end,
       // each one layer above whatever lies under it there.
-      const hS = drape(Topen, lvO);
-      const hE = stackOn(Tend, LG, new Map(statF.map(f => [f, hS[f]])));
+      const hS = drape(Topen, lvO, true);
+      const hE = drape(Tend, LG, true, new Map(statF.map(f => [f, hS[f]])));
       // the plane the head turns about: the middle of the trunk's layers once closed
       const innerH = [...inner].flatMap(f => hE[f]);
       const Z = (Math.min(...innerH) + Math.max(...innerH)) / 2;
@@ -1838,7 +1840,10 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
     flip.forEach((x, f) => { if (x) { const [c0, c1] = ends(f); for (let c = c0; c < c1; c++) d[c] = -d[c]; } });
     const flat = n.map(z => Math.abs(Math.abs(z) - 1) < 1e-9), all = flat.every(x => x);
     const free = flat.map((x, f) => x && (all || flip[f]));
-    if (free.some(x => x)) d = solveCorners(T, rec.levels, flat, free, d, all);
+    // pinned corners: the given heights of fixed faces
+    const pin = new Map();
+    if (rec.fixed) rec.fixed.forEach((hs, f) => hs.forEach((x, j) => pin.set(off[f] + j, x)));
+    if (free.some(x => x)) d = solveCorners(T, rec.levels, flat, free, d, all, !!rec.center, pin, new Set(rec.fixed ? rec.fixed.keys() : []));
     const out = [];
     faces.forEach((fv, f) => {
       const [c0, c1] = ends(f), c = [];
@@ -1848,7 +1853,7 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
     rec.kf.corners = out;
     prev = d; prevT = T;
   }
-  function solveCorners(T, L, flat, free, keep, all) {
+  function solveCorners(T, L, flat, free, keep, all, center = false, pin = new Map(), pinF = new Set()) {
     const pos = [];   // 2D position of each corner
     faces.forEach((fv, f) => {
       fv.forEach(v => pos.push([T[v][0], T[v][1]]));
@@ -1875,13 +1880,17 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
       }
       return out;
     };
-    const lp = ['Minimize', ' obj: ' + ties.map((_, k) => `t${k}`).join(' + ') + ' + ' + allIdx(nC).map(c => `${GRAVITY} h${c}`).join(' + ') + ` + ${TOP_W} hmax`, 'Subject To'];
+    // Gravity: every corner is drawn down to the table, or, for a model folded in half on its
+    // side (center), to the middle of its thickness (between the floor level and the top).
+    const lp = ['Minimize', ' obj: ' + ties.map((_, k) => `t${k}`).join(' + ') + ' + ' + allIdx(nC).map(c => `${GRAVITY} ${center ? 'a' : 'h'}${c}`).join(' + ') + ` + ${TOP_W} hmax`, 'Subject To'];
     allIdx(nC).forEach(c => lp.push(` m${c}: hmax - h${c} >= 0`));
+    const floor0 = Math.min(...L) - (all ? 0 : 50);
+    if (center) allIdx(nC).forEach(c => lp.push(` ca${c}: a${c} - h${c} + 0.5 hmax >= ${(-0.5 * floor0).toFixed(6)}`, ` cb${c}: a${c} + h${c} - 0.5 hmax >= ${(0.5 * floor0).toFixed(6)}`));
     const term = (w, c) => `${w >= 0 ? '+' : '-'} ${Math.abs(w).toFixed(9)} h${c}`;
     let r = 0;
     for (let i = 0; i < tri.length; i++) for (let j = i + 1; j < tri.length; j++) {
       const A = tri[i], B = tri[j];
-      if (A.f === B.f || L[A.f] === L[B.f] || !flat[A.f] || !flat[B.f] || !free[A.f] && !free[B.f]) continue;
+      if (A.f === B.f || L[A.f] === L[B.f] || !flat[A.f] || !flat[B.f] || !free[A.f] && !free[B.f] || pinF.has(A.f) && pinF.has(B.f)) continue;
       if (A.x0 >= B.x1 || B.x0 >= A.x1 || A.y0 >= B.y1 || B.y0 >= A.y1) continue;
       let poly = A.p;
       for (let k = 0; k < 3 && poly.length; k++) poly = clip(poly, B.p[k], B.p[(k + 1) % 3]);
@@ -1902,13 +1911,15 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
       const K = rampFaces.has(f) || rampPiece.get(f) === k ? kR : kT;
       for (let i = 0; i < pg.length; i++) for (let j = i + 1; j < pg.length; j++) {
         const a = off[f] + pg[i], b = off[f] + pg[j];
+        if (pin.has(a) && pin.has(b)) continue;
         const m = (K * Math.hypot(pos[a][0] - pos[b][0], pos[a][1] - pos[b][1])).toFixed(6);
         lp.push(` sa${s}: h${a} - h${b} <= ${m}`, ` sb${s++}: h${b} - h${a} <= ${m}`);
       }
     }));
     const floor = Math.min(...L) - (all ? 0 : 50);
     const bounds = [];
-    faces.forEach((fv, f) => { const [c0, c1] = ends(f); for (let c = c0; c < c1; c++) bounds.push(free[f] ? ` h${c} >= ${floor}` : ` h${c} = ${L[f] + keep[c]}`); });
+    faces.forEach((fv, f) => { const [c0, c1] = ends(f); for (let c = c0; c < c1; c++) bounds.push(pin.has(c) ? ` h${c} = ${pin.get(c)}` : free[f] ? ` h${c} >= ${floor}` : ` h${c} = ${L[f] + keep[c]}`); });
+    if (center) allIdx(nC).forEach(c => bounds.push(` a${c} >= 0`));
     lp.push('Bounds', ...bounds, 'End');
     const res = highs.solve(lp.join('\n'));
     if (res.Status !== 'Optimal') throw new Error('corner levels: ' + res.Status);
@@ -1968,7 +1979,7 @@ const model = {
   },
   steps: steps.map(({ result, _levelsBefore, _ops, _op, hidden, ...s }) => s),
 };
-model.steps.forEach(st => st.keyframes.forEach(kf => { delete kf.noSettle; }));
+model.steps.forEach(st => st.keyframes.forEach(kf => { delete kf.noSettle; delete kf.center; }));
 const json = JSON.stringify(model);
 const block = `MODELS.elephant = ${json};`;
 const html = fs.readFileSync(HTML, 'utf8');
