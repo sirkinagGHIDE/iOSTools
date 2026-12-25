@@ -92,6 +92,7 @@ const K1_ANG = Math.atan2(P1_SQ[1] - Y_SQ[1], (2 * D_FOLD - C_FOLD) - D_FOLD);
 const K2_ANG = K1_ANG + (180 - (90 - 11.25)) * DEG;
 const K2_DIR = [Math.cos(K2_ANG), Math.sin(K2_ANG)];
 const WING_A = [s - 2, 0];                                     // step 16: the wing crease runs from the front point A
+const TAIL_CUT = 0.18;                                            // steps 15-16: tail faces split just behind the pleat (x = C_FOLD)
 const WING_B = [0.276, (TAIL_X - 0.276) * Math.tan(L11)];      // to B on the tail's edge
 
 /* ---------------- crease pattern ---------------- */
@@ -492,12 +493,29 @@ function vertexFold(st, o) {
   const flippedG = g => { const f = [...groupOf].find(([, x]) => x === g)[0]; return faceNormal(S0, f)[2] * faceNormal(Tf, f)[2] < 0; };
   const lvF = compactLevels(physLevels(Tn, Tf, flipFallback(lv0, groupOf, flippedG)), Tf);
   const before = levels.slice();
+  // Crease marks: the page draws them by itself only for hinge folds. Here every edge
+  // between two pieces that move differently is a crease of this fold; valley or mountain
+  // as the page decides for hinges: where the moving face goes, seen from the camera side
+  // of the face that moves less, halfway through.
+  const Th = stateAt(phis[M4 >> 1], Xs[M4 >> 1]);
+  const view = norm(sub(st.camera.position, st.camera.target));
+  const creaseMarks = [];
+  edges.forEach(([a, b]) => {
+    const fl = allFaces().filter(f => faces[f].includes(a) && faces[f].includes(b));
+    if (fl.length !== 2 || (groupOf.get(fl[0]) ?? '-') === (groupOf.get(fl[1]) ?? '-')) return;
+    const moved = f => len(sub(faceCentroid(Th, f), faceCentroid(S0, f)));
+    const [fs, fm] = moved(fl[0]) <= moved(fl[1]) ? fl : [fl[1], fl[0]];
+    let n = faceNormal(Th, fs);
+    if (dot(n, view) < 0) n = mul(n, -1);
+    const mid = mul(add(Th[a], Th[b]), 0.5);
+    creaseMarks.push({ edge: [a, b], type: dot(sub(faceCentroid(Th, fm), mid), n) >= 0 ? 'V' : 'M' });
+  });
   for (let i = 1; i <= N; i++) {
     const u = smooth(i / N), k = atU(u);
     if (i === N) { positionsKF(st, Tf, { kf: { duration: o.dur / N, chain: true }, levels: lvF }); break; }
     // interpolate along the sampled branch at fraction u
     const T = stateAt(phis[k], Xs[k]);
-    const kf = { duration: o.dur / N, ...(i > 1 ? { chain: true } : o.arrows ? { arrows: o.arrows } : {}) };
+    const kf = { duration: o.dur / N, ...(i > 1 ? { chain: true } : { creases: creaseMarks, ...(o.arrows ? { arrows: o.arrows } : {}) }) };
     positionsKF(st, T, { kf, levels: foldLevels(T, S0, lv0, Tf, lvF, u) });
   }
   return { before };
@@ -755,14 +773,30 @@ let HALF;
   S = F15;                                     // the wing crease is cut in the flat folded state
   const WL = { p: WING_A, d: sub2(WING_B, WING_A) };
   requireCut('WING', { faces: () => true, line: WL });
+  // Behind the pleat the tail is only a few layers thick, but the long tail faces also lie
+  // over the pleat's stack; a flat face has one offset, so they would stand out by the
+  // pleat's height all along the tail (a wide strip along the closed back). Split those
+  // faces (only those) just behind the pleat so the tail lies at its own thickness.
+  const xr = fi => faces[fi].map(v => F15[v][0]);
+  requireCut('TAIL', { faces: fi => Math.min(...xr(fi)) < TAIL_CUT - 0.05 && Math.max(...xr(fi)) > 0.6, line: { p: [TAIL_CUT, 0], d: [0, 1] } });
   S = S14;
   const wing = fi => side2(faceCentroid(F15, fi), WL) === side2([-0.5, 0.5], WL);
   // sigma: each half in its order from the inside out (inner layers at +-1)
   const upF = allFaces().filter(f => !HALF.has(f)), loF = allFaces().filter(f => HALF.has(f));
-  const upMin = Math.min(...upF.map(f => lv15[f])), loMax = Math.max(...loF.map(f => lv15[f]));
+  // depth from the inside within each half alone (the halves never cross), 0 innermost
+  const inner = (set, key) => {
+    const order = [...set].sort((f, g) => key(f) - key(g)), d = new Map();
+    order.forEach((f, i) => {
+      let m = -1;
+      for (let j = 0; j < i; j++) { const g = order[j]; if (key(g) < key(f) && d.get(g) > m && overlap(F15, f, g)) m = d.get(g); }
+      d.set(f, m + 1);
+    });
+    return d;
+  };
+  const dU = inner(upF, f => lv15[f]), dL = inner(loF, f => -lv15[f]);
   const sig = allFaces().map(f => {
     const n = faceNormal(F15, f)[2] >= 0 ? 1 : -1;
-    return HALF.has(f) ? -(loMax - lv15[f] + 1) * n : (lv15[f] - upMin + 1) * n;
+    return HALF.has(f) ? -(dL.get(f) + 1) * n : (dU.get(f) + 1) * n;
   });
   const X = [1, 0, 0], O0 = [0, 0, 0];
   const DROOP = 4 * DEG;
@@ -794,7 +828,7 @@ let HALF;
   };
   // the wing layers turn about the outside of their stack, which is the inside of the fold:
   // offset = sigma n + k (nRef - n), nRef the normal when the step starts (standing closed)
-  const Hup = Math.max(...upF.map(f => lv15[f] - upMin + 1)), Hlo = Math.max(...loF.map(f => loMax - lv15[f] + 1));
+  const Hup = Math.max(...upF.map(f => dU.get(f) + 1)), Hlo = Math.max(...loF.map(f => dL.get(f) + 1));
   const piv = {};
   for (const f of allFaces()) if (wing(f)) {
     const up = !HALF.has(f), nOut = up ? 1 : -1;
