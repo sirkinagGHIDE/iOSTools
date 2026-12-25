@@ -1607,7 +1607,9 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
     {
       const HX = HEAD_X, Ct = V.C_BR;
       const run = Y - S[Ct][1];                             // the nose ends at the floor (front feet)
-      const P1 = [HX, TRUNK_Y], P2 = [HX, TRUNK_Y - run], dT = [1 / R2, -1 / R2];
+      // the nose: half as long as it would be ending at the floor
+      const NOSE = 0.5, p2y = S[Ct][1] + NOSE * (TRUNK_Y - run - S[Ct][1]);
+      const P1 = [HX, TRUNK_Y], P2 = [HX, p2y], dT = [1 / R2, -1 / R2];
       // the nose crease: at 22.5 degrees to the trunk, so the nose turns 45 degrees down from the
       // trunk (which the first crease turns to point straight forward)
       const dN = [Math.cos(67.5 * DEG), -Math.sin(67.5 * DEG)];
