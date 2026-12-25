@@ -1188,6 +1188,45 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
     settleCorners([probe], faces, edges, edgeFaces, new Set(), faceNormal, renderPieces(faces, []), new Map());
     const d = new Map((probe.kf.corners || []).map(([f, ...c]) => [f, c]));
     return allFaces().map(f => faces[f].map((_, j) => L[f] + (d.get(f)?.[j] ?? 0))); };
+  // Heights (layers, per corner) for a flat state T: faces in `fixed` keep the heights given
+  // there (raised as a whole only if something under them would stick through), every other
+  // face rests one layer above the highest of what lies under it, in the order `order`.
+  // What lies under a face is measured where it is: the under-face's height at the face's
+  // corners that it covers, and at its own corners that the face covers.
+  const inPoly = (P, q) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    if ((P[i][1] > q[1]) !== (P[j][1] > q[1]) && q[0] < P[j][0] + (P[i][0] - P[j][0]) * (q[1] - P[j][1]) / (P[i][1] - P[j][1])) c = !c; } return c; };
+  const heightAt = (T, g, hg, q) => {          // height of face g at point q (fan of triangles from its first corner)
+    const P = faces[g].map(v => T[v]);
+    for (let j = 1; j < P.length - 1; j++) {
+      const a = P[0], b = P[j], c = P[j + 1];
+      const d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+      if (Math.abs(d) < 1e-14) continue;
+      const l1 = ((b[1] - c[1]) * (q[0] - c[0]) + (c[0] - b[0]) * (q[1] - c[1])) / d;
+      const l2 = ((c[1] - a[1]) * (q[0] - c[0]) + (a[0] - c[0]) * (q[1] - c[1])) / d;
+      const l3 = 1 - l1 - l2;
+      if (l1 > -1e-6 && l2 > -1e-6 && l3 > -1e-6) return l1 * hg[0] + l2 * hg[j] + l3 * hg[j + 1];
+    }
+    return Math.max(...hg);
+  };
+  const under = (T, f, g, hg) => {              // highest point of g (heights hg) inside f
+    const F = faces[f].map(v => T[v]), G = faces[g].map(v => T[v]);
+    const shrink = (P, k) => { const c = P.reduce((s, p) => [s[0] + p[0] / P.length, s[1] + p[1] / P.length], [0, 0]); return P.map(p => [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k]); };
+    let m = -Infinity;
+    shrink(F, 0.999).forEach(q => { if (inPoly(G, q)) m = Math.max(m, heightAt(T, g, hg, q)); });
+    shrink(G, 0.999).forEach((q, j) => { if (inPoly(F, q)) m = Math.max(m, hg[j]); });
+    return m === -Infinity ? Math.max(...hg) : m;
+  };
+  const stackOn = (T, order, fixed) => {
+    const h = allFaces().map(f => (fixed.has(f) ? fixed.get(f).slice() : null));
+    const seq = allFaces().slice().sort((a, b) => order[a] - order[b]);
+    seq.forEach((f, i) => {
+      let m = -Infinity;
+      for (let j = 0; j < i; j++) { const g = seq[j]; if (order[g] < order[f] && !(fixed.has(f) && fixed.has(g)) && overlap(T, f, g)) m = Math.max(m, under(T, f, g, h[g]) + 1); }
+      if (h[f]) { const lo = Math.min(...h[f]); if (m > lo) h[f] = h[f].map(x => x + m - lo); }
+      else h[f] = faces[f].map(() => (m === -Infinity ? 0 : m));
+    });
+    return h;
+  };
   // The hinge plane, in layers: where the halves meet while the model is closed or the points
   // turn (so each point pivots between the halves), mid-thickness when it lies open (so both
   // halves rest on the table).
@@ -1648,42 +1687,31 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       const cS = gc(statF), cI = gc([...inner]), cM = gc(movF);
       const mS = Math.max(...cS.values()), mI = Math.max(...cI.values());
       const LG = allFaces().map(f => (cS.has(f) ? cS.get(f) : cI.has(f) ? mS + 1 + cI.get(f) : mS + mI + 2 + cM.get(f)));
-      const hOh = drape(Topen, lvO), hCh = drape(Tend, LG);
-      // open offsets: the trunk's own layers measured from just above themselves (they overlap
-      // nothing else there), so the bend and nose faces do not split at their creases as they turn
-      const perCorner = L => allFaces().map(f => faces[f].map(() => L[f]));
-      const zO = Math.max(...lvO) + 1, zCl = mS + 1 + mI / 2;
-      // the body behind the head, and the part of the head and trunk that stays put
-      const regions = [statF.filter(f => faceCentroid(Sc, f)[0] < HX), statF.filter(f => faceCentroid(Sc, f)[0] >= HX)].filter(r => r.length);
-      const bodyF = new Set(regions[0]);
-      const span = (h, r) => { const z = r.flatMap(f => h[f]); return Math.max(...z) - Math.min(...z); };
-      const spanO = regions.map(r => span(hOh, r)), spanC = regions.map(r => span(hCh, r));
-      const oOs = local(Topen, perCorner(lvO), zO), oOi = local(Topen, perCorner(lvO), Math.max(...[...inner].map(f => lvO[f])) + 1);
-      const oIn = Math.max(...[...inner].flatMap(f => oOi[f].map(Math.abs)));
-      const oO = allFaces().map(f => (inner.has(f) ? oOi[f].map(x => Math.sign(x) * oIn) : oOs[f])), oC = local(Tend, perCorner(LG), zCl);
+      // Heights: the layers that stay put keep exactly the heights they rest at before the step,
+      // all through it and after; the trunk and the head that move rest on them at the end,
+      // each one layer above whatever lies under it there.
+      const hS = drape(Topen, lvO);
+      const hE = stackOn(Tend, LG, new Map(statF.map(f => [f, hS[f]])));
+      // the plane the head turns about: the middle of the trunk's layers once closed
+      const innerH = [...inner].flatMap(f => hE[f]);
+      const Z = (Math.min(...innerH) + Math.max(...innerH)) / 2;
+      const oO = local(Topen, hS, Z), oC = local(Tend, hE, Z);
       const Q1v = vertsOf(B).find(v => onL(v, P1) && !mvSet.has(faces.findIndex(fv => fv.includes(v)))) ?? vertsOf(B).find(v => onL(v, P1));
       const arrow = { from: Ct, axis: [vertsOf(B).find(v => xyEq(Sc[v], P1)), Q1v], angle: 170 };
       const sq = Math.min(1, 1 / Math.max(...[...inner].flatMap(f => oC[f].map(Math.abs))));
+      const stat = new Set(statF);
       states.forEach((T, i) => {
         const w = smooth((i + 1) / (states.length + 1));
         // the bend and the nose fold against each other along their creases: offsets that differ
-        // between them would split those creases, so they carry almost none while they turn
+        // between them would split those creases, so while they turn the trunk's layers keep their
+        // closed order squeezed to within a layer of each other, and spread out only as it closes
         const kO = i === 0 ? 1 : 0, kC = smooth((w - 0.8) / 0.2);
-        // the trunk is two layers back to back in each half: they keep their closed order, squeezed
-        // to within a layer of each other, so they do not flicker and the creases barely split
-        const o = allFaces().map(f => (inner.has(f) ? oO[f].map((x, j) => (kO ? x : oC[f][j] * (sq + (1 - sq) * kC))) : oO[f].map((x, j) => x + (oC[f][j] - x) * w)));
-        // Whole-face layer offsets stack the body taller than the rested heights of the held poses
-        // before and after, so the model would swell and shrink while the head turns: scale them,
-        // the body by one factor and the head and trunk by another, each to its rested thickness at
-        // this point (within each, all faces alike, so their order is kept).
-        const Ks = regions.map((r, k) => {
-          const zs = r.flatMap(f => { const nz = faceNormal(T, f)[2] >= 0 ? 1 : -1; return o[f].map(x => x * nz); });
-          return Math.min(1, (spanO[k] + (spanC[k] - spanO[k]) * w) / (Math.max(...zs) - Math.min(...zs)));
-        });
-        const Kf = f => (bodyF.has(f) ? Ks[0] : Ks[Ks.length - 1]);
-        kfWith(st25, T, o.map((r, f) => r.map(x => x * Kf(f))), { duration: 3.0 / states.length, ...(i ? { chain: true } : { arrows: [arrow] }) });
+        const o = allFaces().map(f => (stat.has(f) ? oO[f]
+          : inner.has(f) ? oO[f].map((x, j) => (kO ? x : oC[f][j] * (sq + (1 - sq) * kC)))
+          : oO[f].map((x, j) => x + (oC[f][j] - x) * w)));
+        kfWith(st25, T, o, { duration: 3.0 / states.length, ...(i ? { chain: true } : { arrows: [arrow] }) });
       });
-      positionsKF(st25, Tend, { kf: { duration: 3.0 / states.length, chain: true }, levels: compactLevels(LG, Tend) });
+      kfWith(st25, Tend, oC, { duration: 3.0 / states.length, chain: true });
       st25.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => onL(v, P1)) || edges[e].every(v => onL(v, P2)))
         .filter(e => edgeFaces[e].some(f => inner.has(f)))
         .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => mvSet.has(f)) ? 'M' : 'V' }));
