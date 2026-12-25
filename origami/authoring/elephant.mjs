@@ -1721,6 +1721,18 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       const arrow = { from: Ct, axis: [vertsOf(B).find(v => xyEq(Sc[v], P1)), Q1v], angle: 170 };
       const sq = Math.min(1, 1 / Math.max(...[...inner].flatMap(f => oC[f].map(Math.abs))));
       const stat = new Set(statF);
+      // a moving face joined to the trunk is the same sheet at the crease: once the two have lifted
+      // apart, its corners there follow the trunk's squeezed corner, or the crease splits and the two
+      // cross near it
+      const joinAt = new Map();
+      allFaces().filter(f => !inner.has(f) && !stat.has(f)).forEach(f => faces[f].forEach((v, j) => {
+        const cand = [...inner].filter(g => faces[g].includes(v));
+        if (!cand.length) return;
+        const edgeMate = cand.find(g => faces[f].filter(u => faces[g].includes(u)).length >= 2);
+        if (!edgeMate) return;
+        const g = edgeMate ?? cand[0];
+        joinAt.set(`${f}:${j}`, [g, faces[g].indexOf(v)]);
+      }));
       states.forEach((T, i) => {
         const w = smooth((i + 1) / (states.length + 1));
         // the bend and the nose fold against each other along their creases: offsets that differ
@@ -1729,7 +1741,10 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
         const kO = i === 0 ? 1 : 0, kC = smooth((w - 0.8) / 0.2);
         const o = allFaces().map(f => (stat.has(f) ? oO[f]
           : inner.has(f) ? oO[f].map((x, j) => (kO ? x : oC[f][j] * (sq + (1 - sq) * kC)))
-          : oO[f].map((x, j) => x + (oC[f][j] - x) * w)));
+          : oO[f].map((x, j) => { const lin = x + (oC[f][j] - x) * w, jm = joinAt.get(`${f}:${j}`);
+            if (!jm || kO) return lin; const [g, jg] = jm;
+            const tgt = oC[g][jg] * (sq + (1 - sq) * kC) + (oC[f][j] - oC[g][jg]) * kC;
+            const m = smooth((w - 0.2) / 0.4); return lin + (tgt - lin) * m; })));
         kfWith(st25, T, o, { duration: 3.0 / states.length, ...(i ? { chain: true } : { arrows: [arrow] }) });
       });
       kfWith(st25, Tend, oC, { duration: 3.0 / states.length, chain: true });
