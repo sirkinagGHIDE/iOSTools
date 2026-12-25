@@ -1608,11 +1608,14 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       const HX = HEAD_X, Ct = V.C_BR;
       const run = Y - S[Ct][1];                             // the nose ends at the floor (front feet)
       const P1 = [HX, TRUNK_Y], P2 = [HX, TRUNK_Y - run], dT = [1 / R2, -1 / R2];
+      // the nose crease: at 22.5 degrees to the trunk, so the nose turns 45 degrees down from the
+      // trunk (which the first crease turns to point straight forward)
+      const dN = [Math.cos(67.5 * DEG), -Math.sin(67.5 * DEG)];
       if (!(P2[1] > S[Ct][1] + 0.02)) throw new Error('trunk: the nose bend is below the trunk tip');
       const crossLine = (f, P, d) => { const q = faces[f].map(v => cross2(d, sub2(S[v], P))); return q.some(x => x > 1e-7) && q.some(x => x < -1e-7); };
       const trunkFace = f => legFacesOf(Ct)(f) && faces[f].every(v => S[v][0] > HX - 1e-7);
       requireCut('TRUNK1', { faces: f => trunkFace(f) && crossLine(f, P1, dT), line: { p: P1, d: dT } });
-      requireCut('TRUNK2', { faces: f => trunkFace(f) && crossLine(f, P2, dT), line: { p: P2, d: dT } });
+      requireCut('TRUNK2', { faces: f => trunkFace(f) && crossLine(f, P2, dN), line: { p: P2, d: dN } });
       requireCut('HEADOPEN', { faces: f => near(f) && crossLine(f, [HX, 0], [0, 1]), line: { p: [HX, 0], d: [0, 1] } });
       // (24) open the head: the front half of the trunk and the head corner behind it fold over
       const st24 = step({
@@ -1640,7 +1643,7 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       // (25) close while the trunk bends forward and the nose turns down
       const st25 = step({
         title: 'Reverse fold the trunk and the nose',
-        instruction: 'Fold the front half of the head back over onto the back half. As it closes, push the trunk inside along a crease at 45 degrees so it points forward, and push its end inside again along a parallel crease so it points down to the floor as the nose.',
+        instruction: 'Fold the front half of the head back over onto the back half. As it closes, push the trunk inside along a crease at 45 degrees so it points forward, and push its end inside again along a shallower crease so the nose points forward and 45 degrees down.',
         camera: cam([0.7, -1.4, 1.9], [0.35, 0.2, 0.0]),
       });
       const inL = new Set(hl), mvSet = new Set(mvH);
@@ -1649,13 +1652,13 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       const Rd = (d, phi) => rotate(d, [0, 0, 0], axK, sgn * ang * DEG * phi / 180);
       if (Math.max(...hl.map(v => len(sub(Rp(Sc[v], 180), Topen[v])))) > 1e-9) throw new Error('trunk: the closed head does not reopen');
       if (Math.max(...hl.map(v => Rp(Sc[v], 90)[2])) < 1e-6) sgn = -1;
-      const a3 = [dT[0], dT[1], 0], d0 = [0, -1, 0], c = dot(a3, d0);
+      const a3 = [dT[0], dT[1], 0], a3n = [dN[0], dN[1], 0], d0 = [0, -1, 0];
       const Q1 = [P1[0], P1[1], 0], Q2 = [P2[0], P2[1], 0];
-      const side = (p, P) => Math.sign(cross2(dT, sub2(p, P)));
-      const tip1 = side(Sc[Ct], P1), tip2 = side(Sc[Ct], P2);
-      const onL = (v, P) => Math.abs(cross2(dT, sub2(Sc[v], P))) < 1e-6;
+      const side = (p, P, d = dT) => Math.sign(cross2(d, sub2(p, P)));
+      const tip1 = side(Sc[Ct], P1), tip2 = side(Sc[Ct], P2, dN);
+      const onL = (v, P, d = P === P2 ? dN : dT) => Math.abs(cross2(d, sub2(Sc[v], P))) < 1e-6;
       const tF = allFaces().filter(f => legFacesOf(Ct)(f) && faces[f].every(v => Sc[v][0] > HX - 1e-7));
-      const C = tF.filter(f => side(faceCentroid(Sc, f), P2) === tip2), B = tF.filter(f => side(faceCentroid(Sc, f), P1) === tip1 && !C.includes(f));
+      const C = tF.filter(f => side(faceCentroid(Sc, f), P2, dN) === tip2), B = tF.filter(f => side(faceCentroid(Sc, f), P1) === tip1 && !C.includes(f));
       const bSet = new Set(B), cSet = new Set(C), inner = new Set([...B, ...C]);
       const split = (fs, P) => {
         const vN = vertsOf(fs.filter(f => mvSet.has(f))), vF = vertsOf(fs.filter(f => !mvSet.has(f)));
@@ -1667,11 +1670,11 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       ['sp', 'nr', 'fr'].forEach(k => { vb[k] = vb[k].filter(v => !inC.has(v)); });
       if (vb.nr.some(v => vb.fr.includes(v)) || vcAll.nr.some(v => vcAll.fr.includes(v))) throw new Error('trunk: a vertex is in both halves');
       console.log(`trunk: ${B.length} faces in the trunk bend, ${C.length} in the nose; spine ${vb.sp.length}/${vcAll.sp.length}`);
-      const solve = (b3, prefer) => {
-        const g = dot(a3, b3), ab = cross(a3, b3);
+      const solve = (b3, prefer, A = a3) => {
+        const c = dot(A, d0), g = dot(A, b3), ab = cross(A, b3);
         if (len(ab) < 1e-9) return null;
         const x = c / (1 + g), z = Math.sqrt(Math.max(0, 1 - 2 * c * c / (1 + g))) / len(ab);
-        const base = mul(add(a3, b3), x), cand = [add(base, mul(ab, z)), sub(base, mul(ab, z))];
+        const base = mul(add(A, b3), x), cand = [add(base, mul(ab, z)), sub(base, mul(ab, z))];
         return dot(cand[0], prefer) >= dot(cand[1], prefer) ? cand[0] : cand[1];
       };
       const stateAt = phi => {
@@ -1687,15 +1690,15 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
         // close about the spine by M
         const Md = d => rotate(rotate(Rd(d, phi), [0, 0, 0], b3, A1), [0, 0, 0], a3, -A4);
         const M = p => rotate(N1(p), Q1, a3, -A4);
-        const b3n = Md(a3), probe = Md([1, 0, 0]);
-        const d2 = solve(b3n, [0, 0, Math.sign(probe[2]) || 1]);
+        const b3n = Md(a3n), probe = Md([1, 0, 0]);
+        const d2 = solve(b3n, [0, 0, Math.sign(probe[2]) || 1], a3n);
         if (!d2) {
           vcAll.fr.forEach(v => { T[v] = F1(Sc[v]); }); vcAll.nr.forEach(v => { T[v] = N1(Sc[v]); });
           vcAll.sp.forEach(v => { T[v] = F1(Sc[v]); });
           return T;
         }
-        const A4n = angleAbout(a3, d0, d2), A1n = angleAbout(b3n, Md(d0), d2);
-        vcAll.fr.forEach(v => { T[v] = F1(rotate(Sc[v], Q2, a3, A4n)); });
+        const A4n = angleAbout(a3n, d0, d2), A1n = angleAbout(b3n, Md(d0), d2);
+        vcAll.fr.forEach(v => { T[v] = F1(rotate(Sc[v], Q2, a3n, A4n)); });
         vcAll.nr.forEach(v => { T[v] = F1(rotate(M(Sc[v]), Q2, b3n, A1n)); });
         vcAll.sp.forEach(v => { T[v] = F1(add(Q2, mul(d2, len(sub(Sc[v], Q2))))); });
         return T;
@@ -1705,7 +1708,7 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
       const states = phis.map(stateAt);
       const Tend = clone(Sc);
       [...vb.sp, ...vb.nr, ...vb.fr].forEach(v => { Tend[v] = reflectIn(Sc[v], Q1, a3); });
-      [...vcAll.sp, ...vcAll.nr, ...vcAll.fr].forEach(v => { Tend[v] = reflectIn(reflectIn(Sc[v], Q2, a3), Q1, a3); });
+      [...vcAll.sp, ...vcAll.nr, ...vcAll.fr].forEach(v => { Tend[v] = reflectIn(reflectIn(Sc[v], Q2, a3n), Q1, a3); });
       const gapEnd = Math.max(...S.map((_, v) => len(sub(states.at(-1)[v], Tend[v]))));
       console.log(`trunk: last sampled state is ${gapEnd.toFixed(3)} from the flat result`);
       // layers: the bent part between the trunk's halves, the nose between the bent part's
