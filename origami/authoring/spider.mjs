@@ -107,7 +107,7 @@ const SETTLE_FROM = 12, MAX_TILT = 5, RAMP_TILT = 60, GRAVITY = 0.01;
 // its crease, tilted up only as far as it must be to clear the legs under it. Pairs 2 and 3
 // would have to stand at 35-43 degrees to clear pair 1 next to their creases, so they are set
 // to LEG_SET degrees instead and may pass through the legs under them.
-const LEGS_UP_STEPS = new Set([12, 13]), LEG_SET = { 1: 5, 2: 10 };
+const LEGS_UP_STEPS = new Set([12, 13]), LEG_SET = { 1: 10, 2: 15 };
 function run() {
 const SETTLE = [];          // keyframes whose end state gets corner levels (see settleCorners)
 const RAMP_FACES = new Set(), SPLITS = [], RAMP_PIECE = new Map(), LEGS = [];
