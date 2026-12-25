@@ -1573,20 +1573,29 @@ const HIND_X = -0.13, HEAD_X = 0.3;       // where the creases leave the back: t
     // first rising off the table as a block.
     const stat = new Set(statF);
     const hS = Hheld, lvClosed = seamLevels(compactLevels(LG, Tend), Tend);
-    const hE = drape(Tend, lvClosed, CENTER, new Map(statF.map(f => [f, hS[f]])));
+    // the rear is a thin part of the model: closed, its layers centre on the plane the halves meet
+    // on, as the tail and the legs do. Only the paper the closing rear does not land on stays put.
+    const landed = statF.filter(f => [...movF, ...tail].some(g => overlap(Tend, f, g)));
+    const keepF = statF.filter(f => !landed.includes(f));
+    const hE = drape(Tend, lvClosed, CENTER, new Map(keepF.map(f => [f, hS[f]])));
+    // while it turns the rear closes onto the paper it lands on as that lies; only as it comes
+    // down flat does the closed rear settle onto the middle plane
+    const hE0 = drape(Tend, lvClosed, CENTER, new Map(statF.map(f => [f, hS[f]])));
     const onHinge = v => Math.abs(cross2(sub2(S0c[Qlo], S0c[Pin]), sub2(S0c[v], S0c[Pin]))) < 1e-7;
     const hingeH = movF.flatMap(f => faces[f].map((v, j) => (onHinge(v) ? hS[f][j] : null)).filter(x => x !== null));
     const Z = (Math.min(...hingeH) + Math.max(...hingeH)) / 2;
     const oO = local(S, hS, Z), oC = local(Tend, hE, Z);
+    const oC0 = local(Tend, hE0, Z);
     states.forEach((T, i) => {
       const w = smooth((i + 1) / (states.length + 1));
       const k = 1 - smooth(w / 0.3) * smooth((1 - w) / 0.3);      // the turning tail passes between the halves with no offset
-      const o = allFaces().map(f => oO[f].map((x, j) => (x + (oC[f][j] - x) * w) * (tailSet.has(f) ? k : 1)));
+      const m = smooth((w - 0.6) / 0.4);
+      const o = allFaces().map(f => oO[f].map((x, j) => (x + (oC0[f][j] - x) * w) * (tailSet.has(f) ? k : 1) + (oC[f][j] - oC0[f][j]) * m));
       kfWith(st23, T, o, { duration: 2.6 / states.length, ...(i ? { chain: true } : { arrows: [arrow] }) });
     });
     // the body that stays put keeps its heights through the step and in the closed pose
-    positionsKF(st23, Tend, { kf: { duration: 2.6 / states.length, chain: true, center: true, freeze: statF }, levels: compactLevels(LG, Tend) });
-    heldAfterFreeze(S0c, f => stat.has(f));
+    positionsKF(st23, Tend, { kf: { duration: 2.6 / states.length, chain: true, center: true, freeze: keepF }, levels: compactLevels(LG, Tend) });
+    heldAfterFreeze(S0c, f => keepF.includes(f));
     st23.creases = edges.map((_, e) => e).filter(e => edges[e].every(v => xyEq(S0c[v], P) || onL(v)) && edgeFaces[e].some(f => tailSet.has(f)))
       .map(e => ({ edge: edges[e], type: edgeFaces[e].some(f => movedSet.has(f)) ? 'M' : 'V' }));
     exposedColors(S, levels, 'tail');
