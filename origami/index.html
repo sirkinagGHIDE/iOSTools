@@ -1162,6 +1162,13 @@ function buildArrow(M, op, s0, viewDir, shift = [0, 0, 0]) {
     pt.x += shift[0] * s; pt.y += shift[1] * s; pt.z += shift[2] * s;
     pts.push(pt);
   }
+  // Keep the whole arrow, head included, above the table (the model rests on z = 0).
+  {
+    const end = pts.at(-1), dir = end.clone().sub(pts.at(-2)).normalize();
+    const lowest = Math.min(...pts.map(q => q.z), end.z + dir.z * 0.12 * M.scale) - 0.045 * M.scale;
+    const clear = 0.01 * M.scale;
+    if (lowest < clear) pts.forEach(q => { q.z += clear - lowest; });
+  }
   const curve = new THREE.CatmullRomCurve3(pts);
   const g = new THREE.Group();
   const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.013 * M.scale, 8, false), arrowMat);
