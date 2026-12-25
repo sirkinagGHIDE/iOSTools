@@ -103,11 +103,14 @@ class Restart extends Error {}
 const LAYER = +fs.readFileSync(HTML, 'utf8').match(/const LAYER_EPS = ([0-9.]+);/)[1];
 const SETTLE_FROM = 12, MAX_TILT = 5, RAMP_TILT = 60, GRAVITY = 0.01;
 // While the legs are folded out (steps 12-13) they stand off the stack slightly upward, as
-// stiff paper does, instead of sagging to the table: at most LEG_UP degrees, from the crease.
-const LEGS_UP_STEPS = new Set([12, 13]), LEG_UP = 5, LEG_LIFT = 0.1;
+// stiff paper does, instead of sagging to the table: each leg stays one flat plane hinged at
+// its crease, tilted up only as far as it must be to clear the legs under it. Pairs 2 and 3
+// would have to stand at 35-43 degrees to clear pair 1 next to their creases, so they are set
+// to LEG_SET degrees instead and may pass through the legs under them.
+const LEGS_UP_STEPS = new Set([12, 13]), LEG_SET = { 1: 5, 2: 10 };
 function run() {
 const SETTLE = [];          // keyframes whose end state gets corner levels (see settleCorners)
-const RAMP_FACES = new Set(), SPLITS = [], RAMP_PIECE = new Map(), LEG_FACES = new Set();
+const RAMP_FACES = new Set(), SPLITS = [], RAMP_PIECE = new Map(), LEGS = [];
 let labels = [], coords = [];
 const faceOct = [];
 let faces = [];
@@ -1094,7 +1097,8 @@ function foldLegPair(st, rank, dur) {
     const o = legOp(topLeg(side), side, LEG_THETA[rank]);
     const T = flatten(applyHinge(S, o.list, S[o.a], S[o.b], o.angle * DEG));
     hingeKF(st, [{ list: o.list, a: o.a, b: o.b, angle: o.angle }], { kf: { duration: dur / 2 }, levels: stackFold(T, o.moved) });
-    legDone.set(o.oi, o); o.moved.forEach(f => LEG_FACES.add(f));
+    legDone.set(o.oi, o);
+    LEGS.push({ faces: o.moved, A: S[o.a].slice(0, 2), B: S[o.b].slice(0, 2), from: SETTLE.length - 1, rank });
     if (process.env.LEGS) console.log(`pair ${rank + 1} leg ${o.oi}: crease starts ${legYIn[o.oi].toFixed(3)} along the body`);
   }
 }
@@ -1225,7 +1229,7 @@ const assign = edges.map((e, i) => (edgeFaces[i].length === 1 ? (inside(e) ? 'C'
   }));
 }
 
-settleCorners(SETTLE, faces, edges, edgeFaces, RAMP_FACES, faceNormal, renderPieces(faces, SPLITS), RAMP_PIECE, LEG_FACES);
+settleCorners(SETTLE, faces, edges, edgeFaces, RAMP_FACES, faceNormal, renderPieces(faces, SPLITS), RAMP_PIECE, LEGS);
 return { coords, labels, faces, edges, assign, steps, nV, nF, SPLITS };
 } // run
 
@@ -1262,7 +1266,7 @@ function renderPieces(faces, splits) {
     return { extra: [[sp.i, sp.t], [sp.j, sp.u]], polys: [a, b] };
   });
 }
-function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pieces, rampPiece, LEG_FACES) {
+function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pieces, rampPiece, LEGS) {
   const nF = faces.length;
   const off = []; let nC = 0;
   faces.forEach((fv, f) => { off.push(nC); nC += fv.length + pieces[f].extra.length; });
@@ -1292,10 +1296,10 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
     });
     for (const u of us) ties.push([edgeExpr(fl[0], e, u), edgeExpr(fl[1], e, u)]);
   });
-  const kT = Math.tan(MAX_TILT * DEG) / LAYER, kR = Math.tan(RAMP_TILT * DEG) / LAYER, kU = Math.tan(LEG_UP * DEG) / LAYER;
+  const kT = Math.tan(MAX_TILT * DEG) / LAYER, kR = Math.tan(RAMP_TILT * DEG) / LAYER;
   const ends = f => [off[f], off[f] + faces[f].length + pieces[f].extra.length];
   let prev = new Float64Array(nC), prevT = null;
-  for (const rec of recs) {
+  for (const [ri, rec] of recs.entries()) {
     const T = rec.T, n = allIdx(nF).map(f => faceNormal(T, f)[2]);
     // Each face keeps the offsets it had, mirrored if it turned over. When the whole model
     // lies flat they are all solved again; otherwise only flat faces that turned over (the
@@ -1306,7 +1310,7 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
     flip.forEach((x, f) => { if (x) { const [c0, c1] = ends(f); for (let c = c0; c < c1; c++) d[c] = -d[c]; } });
     const flat = n.map(z => Math.abs(Math.abs(z) - 1) < 1e-9), all = flat.every(x => x);
     const free = flat.map((x, f) => x && (all || flip[f]));
-    if (free.some(x => x)) d = solveCorners(T, rec.levels, flat, free, d, all, LEGS_UP_STEPS.has(rec.step));
+    if (free.some(x => x)) d = solveCorners(T, rec.levels, flat, free, d, all, LEGS_UP_STEPS.has(rec.step) ? LEGS.filter(l => l.from <= ri) : []);
     const out = [];
     faces.forEach((fv, f) => {
       const [c0, c1] = ends(f), c = [];
@@ -1316,7 +1320,7 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
     rec.kf.corners = out;
     prev = d; prevT = T;
   }
-  function solveCorners(T, L, flat, free, keep, all, legsUp = false) {
+  function solveCorners(T, L, flat, free, keep, all, legs = []) {
     const pos = [];   // 2D position of each corner
     faces.forEach((fv, f) => {
       fv.forEach(v => pos.push([T[v][0], T[v][1]]));
@@ -1343,12 +1347,10 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
       }
       return out;
     };
-    const legC = new Set();
-    // the leg past its steep strip is lifted, gently: the strip still only climbs as far as the
-    // paper under the leg makes it
-    if (legsUp) faces.forEach((fv, f) => { if (LEG_FACES.has(f) && !rampFaces.has(f)) pieces[f].polys.forEach((pg, k) => { if (rampPiece.get(f) !== k) pg.forEach(i => legC.add(off[f] + i)); }); });
-    legC.forEach(c => { if (faces.some((fv, f) => rampPiece.has(f) && c >= off[f] && c < ends(f)[1] && pieces[f].polys[rampPiece.get(f)].some(i => off[f] + i === c))) legC.delete(c); });
-    const lp = ['Minimize', ' obj: ' + ties.map((_, k) => `t${k}`).join(' + ') + ' ' + allIdx(nC).map(c => (legC.has(c) ? `- ${GRAVITY * LEG_LIFT} h${c}` : `+ ${GRAVITY} h${c}`)).join(' '), 'Subject To'];
+    const legOf = new Map();
+    legs = legs.filter(l => l.faces.every(f => free[f]));
+    legs.forEach((l, i) => l.faces.forEach(f => legOf.set(f, i)));
+    const lp = ['Minimize', ' obj: ' + ties.map((_, k) => `t${k}`).join(' + ') + ' + ' + allIdx(nC).map(c => `${GRAVITY} h${c}`).join(' + '), 'Subject To'];
     const term = (w, c) => `${w >= 0 ? '+' : '-'} ${Math.abs(w).toFixed(9)} h${c}`;
     let r = 0;
     for (let i = 0; i < tri.length; i++) for (let j = i + 1; j < tri.length; j++) {
@@ -1361,6 +1363,7 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
       let ar = 0; for (let k = 0; k < poly.length; k++) ar += cross2(poly[k], poly[(k + 1) % poly.length]);
       if (Math.abs(ar) / 2 < 1e-9) continue;
       const [U, D] = L[A.f] > L[B.f] ? [A, B] : [B, A];
+      if (legOf.has(U.f) && legOf.has(D.f) && legOf.get(U.f) !== legOf.get(D.f) && [U, D].some(X => legs[legOf.get(X.f)].rank in LEG_SET)) continue;
       for (const q of poly) {
         const wu = bary(U, q), wd = bary(D, q), t = [];
         for (let k = 0; k < 3; k++) { if (Math.abs(wu[k]) > 1e-9) t.push(term(wu[k], U.cs[k])); if (Math.abs(wd[k]) > 1e-9) t.push(term(-wd[k], D.cs[k])); }
@@ -1371,16 +1374,27 @@ function settleCorners(recs, faces, edges, edgeFaces, rampFaces, faceNormal, pie
     ties.forEach(([E, F], k) => { lp.push(` ta${k}: t${k} ${ex(E, -1)} ${ex(F, 1)} >= 0`, ` tb${k}: t${k} ${ex(E, 1)} ${ex(F, -1)} >= 0`); });
     let s = 0;
     faces.forEach((fv, f) => free[f] && pieces[f].polys.forEach((pg, k) => {
-      const K = rampFaces.has(f) || rampPiece.get(f) === k ? kR : legsUp && LEG_FACES.has(f) ? kU : kT;
+      if (legOf.has(f)) return;                 // a leg's plane (below) holds its faces flat
+      const K = rampFaces.has(f) || rampPiece.get(f) === k ? kR : kT;
       for (let i = 0; i < pg.length; i++) for (let j = i + 1; j < pg.length; j++) {
         const a = off[f] + pg[i], b = off[f] + pg[j];
         const m = (K * Math.hypot(pos[a][0] - pos[b][0], pos[a][1] - pos[b][1])).toFixed(6);
         lp.push(` sa${s}: h${a} - h${b} <= ${m}`, ` sb${s++}: h${b} - h${a} <= ${m}`);
       }
     }));
+    // each leg tilts as one: every layer of it a plane, height = b0 + b1 * (along the crease)
+    // + s * (out from it), each layer its own b0 (the layers lie on each other), b1 and s >= 0 shared
+    legs.forEach((l, i) => {
+      const D = sub2(l.B, l.A), dl = Math.hypot(...D), u = [D[0] / dl, D[1] / dl];
+      l.faces.forEach(f => { const [c0, c1] = ends(f); for (let c = c0; c < c1; c++) {
+        const w = sub2(pos[c], l.A), t = u[0] * w[0] + u[1] * w[1], dd = Math.abs(cross2(u, w));
+        lp.push(` lg${i}_${c}: h${c} - lb${f} ${t >= 0 ? '-' : '+'} ${Math.abs(t).toFixed(9)} lt${i} - ${dd.toFixed(9)} ls${i} = 0`);
+      } });
+    });
     const floor = Math.min(...L) - (all ? 0 : 50);
     const bounds = [];
     faces.forEach((fv, f) => { const [c0, c1] = ends(f); for (let c = c0; c < c1; c++) bounds.push(free[f] ? ` h${c} >= ${floor}` : ` h${c} = ${L[f] + keep[c]}`); });
+    legs.forEach((l, i) => { bounds.push(l.rank in LEG_SET ? ` ls${i} = ${(Math.tan(LEG_SET[l.rank] * DEG) / LAYER).toFixed(6)}` : ` ls${i} >= 0`); bounds.push(` lt${i} free`); l.faces.forEach(f => bounds.push(` lb${f} free`)); });
     lp.push('Bounds', ...bounds, 'End');
     const res = highs.solve(lp.join('\n'));
     if (res.Status !== 'Optimal') throw new Error('corner levels: ' + res.Status);
