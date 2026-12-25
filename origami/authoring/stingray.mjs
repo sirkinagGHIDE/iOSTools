@@ -31,8 +31,9 @@
    - Source steps 12-13: the slanted folds end at the base of the tail, not at the pleat
      line, so they do not run under the pleat.
    - Source step 14: the wing creases start at the front point (A in the photo is a little
-     behind it, which stiff paper cannot do); the halves open into a ridge, then the wings
-     fold back out. */
+     behind it, which stiff paper cannot do). The fold in half is shown standing: the
+     halves close like a tent on their edges (a mountain fold flat on the table would pass
+     through the table), then the wings fold down from the upright model. */
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -723,33 +724,40 @@ function finFold(st, sgn) {
   finFold(st, -1);
 }
 
-/* ---------------- STEP 15 — fold in half ---------------- */
+/* ---------------- STEPS 15-16 — fold in half, open the wings ----------------
+   The flat folded-in-half state (lower half behind) is computed but never shown lying flat:
+   a mountain fold on the table would push the lower half through it. Instead the halves
+   close like a tent resting on its two edges, ending upright with the back on top. Then the
+   wings fold down to either side along A-B, the back staying closed as a fin, and the model
+   settles onto its wings (which tilts it nose down, the tail rising, as in the photo).
+   Layer offsets stay constant through both steps: each half keeps its order from the
+   inside out, so the closed halves touch along the back with no gap. A wing folds toward
+   the inside of the back, so its inner layers stay on the crease and the outer ones swing
+   wider, as real layers would. */
 let HALF;
 {
-  const st = step({
+  // the flat folded state, for the layer order and for cutting the wing crease
+  const st15 = step({
     title: 'Fold in half',
-    fullLift: true,   // the turning layers keep their stack height while they stand
-    instruction: 'Mountain fold the model in half along the centre line, the lower half going behind.',
-    camera: cam([0.3, -2.3, 2.2], [0.1, 0.2, 0]),
+    instruction: 'Mountain fold the model in half along the centre line: the two halves swing down together and close, so it stands on its edges with the back on top.',
+    camera: cam([0.45, -3.1, 1.5], [0.3, 0, 0.18]),
   });
-  const op = fold(st, { name: 'DIAG', line: AX, pick: () => true, seed: [0, -0.5], dir: 'mountain', dur: 1.5 });
-  HALF = new Set(op.moved);
-}
-
-/* ---------------- STEP 16 — open the wings ---------------- */
-{
-  const st = step({
-    title: 'Open the wings',
-    instruction: 'Valley fold each side along the line from the front of the back to the base of the tail, so the wings spread and the back stands up.',
-    camera: cam([1.1, -1.6, 1.1], [0.2, 0.05, 0.08]),
-  });
+  const moved = allFaces().filter(fi => faceCentroid(S, fi)[1] < 0);
+  const mset = new Set(moved);
+  const list = vertsOf(moved).filter(v => !onLine2(S[v], AX));
+  const pa = [0, 0, 0], pb = [1, 0, 0];
+  const ang = -valleyAngle(S, list, pa, pb, 180);
+  const Tn = applyHinge(S, list, pa, pb, ang * 0.97 * DEG), F15 = flatten(applyHinge(S, list, pa, pb, ang * DEG));
+  const fb0 = flipFallback(levels, new Map(moved.map(f => [f, 0])), () => true);
+  const lv15 = compactLevels(physLevels(Tn, F15, (f, g) => (mset.has(f) !== mset.has(g) ? !mset.has(f) : fb0(f, g))), F15);
+  HALF = mset;
+  const S14 = S;
+  S = F15;                                     // the wing crease is cut in the flat folded state
   const WL = { p: WING_A, d: sub2(WING_B, WING_A) };
   requireCut('WING', { faces: () => true, line: WL });
-  const F15 = S, lv15 = levels;
+  S = S14;
   const wing = fi => side2(faceCentroid(F15, fi), WL) === side2([-0.5, 0.5], WL);
-  const RIDGE = 52 * DEG, DROOP = 6 * DEG;
-  // sigma: each half keeps its layers in order from the inside out, and the offsets turn
-  // with the faces (constant sigma), so nothing jumps while the halves open.
+  // sigma: each half in its order from the inside out (inner layers at +-1)
   const upF = allFaces().filter(f => !HALF.has(f)), loF = allFaces().filter(f => HALF.has(f));
   const upMin = Math.min(...upF.map(f => lv15[f])), loMax = Math.max(...loF.map(f => lv15[f]));
   const sig = allFaces().map(f => {
@@ -757,17 +765,19 @@ let HALF;
     return HALF.has(f) ? -(loMax - lv15[f] + 1) * n : (lv15[f] - upMin + 1) * n;
   });
   const X = [1, 0, 0], O0 = [0, 0, 0];
-  // Each half turns about the spine (the x axis) from where it lies in the folded model;
-  // the lower half is taken from its unfolded position (y < 0), turned by pi at u = 0.
-  const pose = (u, uw) => {
-    const aU = -RIDGE * u, aL = Math.PI + (RIDGE - Math.PI) * u, w = (RIDGE - DROOP) * uw;
+  const DROOP = 4 * DEG;
+  // aU, aL: each half's turn about the spine, from flat (the lower half is taken from its
+  // unfolded position, the mirror image of where it lies folded: aL = pi is folded under);
+  // w: the wings' turn about A-B, out from the back; pitch: the whole model about y.
+  const pose = (aU, aL, w) => {
     const halfMap = lo => {
       const ang = lo ? aL : aU, my = lo ? -1 : 1;
       const base = p => rotate(lo ? [p[0], -p[1], -p[2]] : p, O0, X, ang);
-      const ra = rotate([WING_A[0], my * WING_A[1], 0], O0, X, ang), rb = rotate([WING_B[0], my * WING_B[1], 0], O0, X, ang);
-      const k = norm(sub(rb, ra)), probe = rotate([-0.5, my * 0.5, 0], O0, X, ang);
-      const sg = rotate(probe, ra, k, 0.05)[2] > probe[2] ? 1 : -1;
-      return { base, wingMap: q => rotate(q, ra, k, sg * w) };
+      const ra = base([WING_A[0], WING_A[1], 0]), rb = base([WING_B[0], WING_B[1], 0]);
+      const k = norm(sub(rb, ra)), nOut = sub(base([0, 0, lo ? -1 : 1]), base([0, 0, 0]));   // the half's outside (its top before folding)
+      const probe = base([-0.5, 0.5, 0]);
+      const sg = dot(sub(rotate(probe, ra, k, 0.05), probe), nOut) > 0 ? 1 : -1;  // wings turn outward
+      return { base, wingMap: q => rotate(q, ra, k, sg * w), nOut };
     };
     const H = [halfMap(false), halfMap(true)];
     const T = clone(F15), set = new Map();
@@ -776,29 +786,60 @@ let HALF;
       f.forEach(v => {
         let q = h.base(F15[v]);
         if (wing(fi)) q = h.wingMap(q);
-        if (set.has(v) && len(sub(set.get(v), q)) > 1e-6) throw new Error(`wings: vertex ${labels[v]} at ${F15[v].map(round)} torn (face ${faces[fi].map(x => labels[x]).join(" ")} wing ${wing(fi)} half ${HALF.has(fi)})`);
+        if (set.has(v) && len(sub(set.get(v), q)) > 1e-6) throw new Error(`wings: vertex ${labels[v]} torn`);
         set.set(v, q); T[v] = q;
       });
     });
-    // rest the lowest drawn layer (positions plus layer offsets) on the table
-    let zmin = Infinity;
-    faces.forEach((f, fi) => { const dz = sig[fi] * LAYER * faceNormal(T, fi)[2]; f.forEach(v => { zmin = Math.min(zmin, T[v][2] + dz); }); });
-    return T.map(p => [p[0], p[1], p[2] - zmin]);
+    return T;
   };
-  // First the halves open into a ridge, then the wings fold back out. While the wings
-  // turn, each wing's layers turn about the outside of its stack, which is on the inside
-  // of the fold (offsetPivot): the outer layer stays on the crease, the inner ones swing
-  // wider, as real layers would.
-  const N1 = 10, N2 = 12;
-  for (let i = 1; i <= N1; i++) positionsKF(st, pose(smooth(i / N1), 0), { kf: { duration: 1.5 / N1, ...(i > 1 ? { chain: true } : {}) }, sigma: sig });
-  for (let i = 1; i <= N2; i++) positionsKF(st, pose(1, smooth(i / N2)), { kf: { duration: 1.6 / N2, ...(i > 1 ? { chain: true } : {}) }, sigma: sig });
+  // the wing layers turn about the outside of their stack, which is the inside of the fold:
+  // offset = sigma n + k (nRef - n), nRef the normal when the step starts (standing closed)
   const Hup = Math.max(...upF.map(f => lv15[f] - upMin + 1)), Hlo = Math.max(...loF.map(f => loMax - lv15[f] + 1));
   const piv = {};
   for (const f of allFaces()) if (wing(f)) {
-    const up = !HALF.has(f), nOut = up ? 1 : -1;          // the outside of each half, in the folded state
+    const up = !HALF.has(f), nOut = up ? 1 : -1;
     piv[f] = round((up ? Hup : Hlo) * Math.sign(faceNormal(F15, f)[2] * nOut));
   }
-  st.offsetPivot = { state: N1, levels: piv };
+  let nRef = null;
+  // the page draws layers LAYER_EPS x (sheet extent / 2) apart
+  const ext = k => Math.max(...coords.map(p => p[k])) - Math.min(...coords.map(p => p[k]));
+  const EPS = LAYER * Math.max(ext(0), ext(1)) / 2;
+  const rest = (T, pitch = 0, usePiv = false) => {
+    const R = pitch ? T.map(p => rotate(p, O0, [0, 1, 0], pitch)) : T;
+    let zmin = Infinity;
+    faces.forEach((f, fi) => {
+      const n = faceNormal(R, fi);
+      let dz = sig[fi] * n[2];
+      if (usePiv && piv[fi] !== undefined) dz += piv[fi] * (nRef[fi][2] - n[2]);
+      dz *= EPS;
+      f.forEach(v => { zmin = Math.min(zmin, R[v][2] + dz); });
+    });
+    return R.map(p => [p[0], p[1], p[2] - zmin]);
+  };
+  // STEP 15: a tent on its two edges, closing from flat (a = 0) to upright (a = pi)
+  const N15 = 14;
+  for (let i = 1; i <= N15; i++) {
+    const a = Math.PI * smooth(i / N15);
+    positionsKF(st15, rest(pose(-a / 2, a / 2, 0)), { kf: { duration: 1.8 / N15, ...(i > 1 ? { chain: true } : {}) }, sigma: sig });
+  }
+  // STEP 16
+  const st = step({
+    title: 'Open the wings',
+    instruction: 'Valley fold each side down along the line from the front point to the base of the tail, so the wings spread out flat and the back stands up as a fin.',
+    camera: cam([1.2, -2.6, 1.6], [0.3, 0, 0.1]),
+  });
+  const T0 = pose(-Math.PI / 2, Math.PI / 2, 0);
+  nRef = allFaces().map(f => faceNormal(T0, f));
+  const Tup = pose(-Math.PI / 2, Math.PI / 2, Math.PI / 2 - DROOP);
+  // pitch that lays the wings level: their mean normal turned onto +z about y
+  const wf = allFaces().filter(wing), nm = norm(wf.reduce((acc, f) => { const n = faceNormal(Tup, f); return add(acc, n[2] < 0 ? mul(n, -1) : n); }, [0, 0, 0]));
+  const PITCH = -Math.atan2(nm[0], nm[2]);
+  const N16 = 16;
+  for (let i = 1; i <= N16; i++) {
+    const u = smooth(i / N16);
+    positionsKF(st, rest(pose(-Math.PI / 2, Math.PI / 2, (Math.PI / 2 - DROOP) * u), PITCH * u, true), { kf: { duration: 2.4 / N16, ...(i > 1 ? { chain: true } : {}) }, sigma: sig });
+  }
+  st.offsetPivot = { state: 0, levels: piv };
 }
 
 /* ---------------- checks ---------------- */
