@@ -75,10 +75,18 @@
   .brand-sub { font: 12px/1 var(--serif); color: var(--usuzumi); letter-spacing: .3em; margin-left: auto; }
 
   /* model tabs: one tap */
-  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
-  .tab {
+  /* one scrolling row, so any number of models stays one tap each */
+  .tabs-wrap { position: relative; margin: 0 -22px; }
+  .tabs { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+          padding: 2px 22px 6px; -webkit-overflow-scrolling: touch;
+          mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 28px), transparent 100%);
+          -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 28px), transparent 100%); }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs-count { display: block; padding: 0 22px 6px; text-align: right; font: 11px/1 var(--serif); color: var(--usuzumi); letter-spacing: .12em; }
+  .tabs-count:empty { display: none; }
+  .tab { flex: 0 0 auto; min-width: 84px; scroll-snap-align: start;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    min-height: 62px; padding: 6px 4px; border-radius: 10px;
+    min-height: 62px; padding: 6px 12px; border-radius: 10px;
     background: transparent; border: 1px solid var(--line); color: var(--usuzumi);
   }
   .tab .kanji { font: 500 21px/1 var(--serif); color: var(--sumi); opacity: .55; }
@@ -137,7 +145,8 @@
     #viewport { flex: 0 0 50dvh; }
     #panel { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--line); padding: 14px 16px 0; gap: 12px; }
     .brand { display: none; }
-    .tab { min-height: 54px; }
+    .tabs-wrap { margin: 0 -16px; } .tabs { padding: 2px 16px 6px; } .tabs-count { padding: 0 16px 6px; }
+    .tab { min-height: 54px; min-width: 78px; }
     h2 { font-size: 19px; margin-top: 6px; }
     #instruction { font-size: 15px; line-height: 1.65; }
     /* the play controls stay on screen while the text scrolls */
@@ -149,7 +158,8 @@
   @media (orientation: landscape) and (max-height: 520px) {
     #panel { width: 330px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); gap: 9px; }
     .brand { display: none; }
-    .tab { min-height: 44px; flex-direction: row; gap: 6px; }
+    .tabs-wrap { margin: 0 -12px; } .tabs { padding: 2px 12px 4px; }
+    .tab { min-height: 44px; min-width: 88px; flex-direction: row; gap: 6px; }
     .transport button { padding: 0 6px; font-size: 15px; }
     h2 { font-size: 17px; }
     #instruction { font-size: 14px; }
@@ -174,7 +184,7 @@
   </div>
   <aside id="panel">
     <div class="brand"><span class="hanko" aria-hidden="true">折</span><span class="brand-name">Origami</span><span class="brand-sub" lang="ja">折り紙</span></div>
-    <div class="tabs" id="modelTabs" role="tablist" aria-label="Model"></div>
+    <div class="tabs-wrap"><span class="tabs-count" id="tabsCount"></span><div class="tabs" id="modelTabs" role="tablist" aria-label="Model"></div></div>
     <select id="stepSelect" aria-label="Jump to step"></select>
     <div>
       <div class="meta" id="stepMeta">Step – / –</div>
@@ -1296,7 +1306,7 @@ function loadModel(id) {
   ui.stepSelect.innerHTML = '';
   M.steps.forEach((st, i) => ui.stepSelect.add(new Option(`${i + 1}. ${st.src.title || 'Step ' + (i + 1)}`, i)));
   app.modelId = id;
-  ui.modelTabs.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.id === id ? 'true' : 'false'));
+  ui.modelTabs.querySelectorAll('.tab').forEach(t => { const on = t.dataset.id === id; t.setAttribute('aria-selected', on ? 'true' : 'false'); if (on) t.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
   const m = /step-(\d+)/.exec(location.hash);
   const sameModel = hashModel() === id;
   setStep(m && sameModel ? +m[1] - 1 : 0, true);
@@ -1520,6 +1530,7 @@ for (const id in MODELS) {
   t.onclick = () => { if (app.modelId !== id) loadModel(id); };
   ui.modelTabs.appendChild(t);
 }
+{ const n = Object.keys(MODELS).length; document.getElementById('tabsCount').textContent = n > 4 ? n + ' models' : ''; }
 ui.stepSelect.onchange = () => setStep(+ui.stepSelect.value);
 ui.prev.onclick = () => setStep(app.stepIdx - 1);
 ui.next.onclick = () => setStep(app.stepIdx + 1);
