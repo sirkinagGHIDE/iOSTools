@@ -815,9 +815,13 @@ let HALF;
     return d;
   };
   const dU = inner(upF, f => lv15[f]), dL = inner(loF, f => -lv15[f]);
+  // Drawn at half the paper's thickness in these two steps: the closed body wraps 20-30
+  // layers at the pleat, and at full spacing the strip where the outer sheet wraps them
+  // shows as a block on the back. Half a layer apart still clears the crease lines' lift.
+  const THIN = 0.5;
   const sig = allFaces().map(f => {
     const n = faceNormal(F15, f)[2] >= 0 ? 1 : -1;
-    return HALF.has(f) ? -(dL.get(f) + 1) * n : (dU.get(f) + 1) * n;
+    return THIN * (HALF.has(f) ? -(dL.get(f) + 1) * n : (dU.get(f) + 1) * n);
   });
   // crease marks (the page finds them by itself only for hinge folds): edges whose fold
   // angle changes, valley or mountain as the page decides for hinges
@@ -871,7 +875,7 @@ let HALF;
   const piv = {};
   for (const f of allFaces()) if (wing(f)) {
     const up = !HALF.has(f), nOut = up ? 1 : -1;
-    piv[f] = round((up ? Hup : Hlo) * Math.sign(faceNormal(F15, f)[2] * nOut));
+    piv[f] = round(THIN * (up ? Hup : Hlo) * Math.sign(faceNormal(F15, f)[2] * nOut));
   }
   let nRef = null;
   // the page draws layers LAYER_EPS x (sheet extent / 2) apart
