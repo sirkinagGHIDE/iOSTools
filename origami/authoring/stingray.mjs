@@ -93,6 +93,7 @@ const K1_ANG = Math.atan2(P1_SQ[1] - Y_SQ[1], (2 * D_FOLD - C_FOLD) - D_FOLD);
 const K2_ANG = K1_ANG + (180 - (90 - 11.25)) * DEG;
 const K2_DIR = [Math.cos(K2_ANG), Math.sin(K2_ANG)];
 const WING_A = [s - 2, 0];                                     // step 17: the wing crease runs from the front point A
+const FRONT_CUT = 0.04;                                           // and just in front of it (x = D_FOLD)
 const TAIL_CUT = 0.18;                                            // steps 16-17: tail faces split just behind the pleat (x = C_FOLD)
 const WING_B = [0.276, (TAIL_X - 0.276) * Math.tan(L11)];      // to B on the tail's edge
 
@@ -793,9 +794,12 @@ let HALF;
   // Behind the pleat the tail is only a few layers thick, but the long tail faces also lie
   // over the pleat's stack; a flat face has one offset, so they would stand out by the
   // pleat's height all along the tail (a wide strip along the closed back). Split those
-  // faces (only those) just behind the pleat so the tail lies at its own thickness.
+  // faces (only those) just behind the pleat so the tail lies at its own thickness, and
+  // likewise just in front of it for the body.
   const xr = fi => faces[fi].map(v => F15[v][0]);
   requireCut('TAIL', { faces: fi => Math.min(...xr(fi)) < TAIL_CUT - 0.05 && Math.max(...xr(fi)) > 0.6, line: { p: [TAIL_CUT, 0], d: [0, 1] } });
+  // The same in front of the pleat: the body's outer faces reach over the pleat too.
+  requireCut('FRONT', { faces: fi => Math.min(...xr(fi)) < FRONT_CUT - 0.1 && Math.max(...xr(fi)) > FRONT_CUT + 0.05, line: { p: [FRONT_CUT, 0], d: [0, 1] } });
   S = S14;
   const wing = fi => side2(faceCentroid(F15, fi), WL) === side2([-0.5, 0.5], WL);
   // sigma: each half in its order from the inside out (inner layers at +-1)
@@ -815,6 +819,24 @@ let HALF;
     const n = faceNormal(F15, f)[2] >= 0 ? 1 : -1;
     return HALF.has(f) ? -(dL.get(f) + 1) * n : (dU.get(f) + 1) * n;
   });
+  // crease marks (the page finds them by itself only for hinge folds): edges whose fold
+  // angle changes, valley or mountain as the page decides for hinges
+  const marks = (TA, TH, TB, camera) => {
+    const view = norm(sub(camera.position, camera.target)), out = [];
+    edges.forEach(([a, b]) => {
+      const fl = allFaces().filter(f => faces[f].includes(a) && faces[f].includes(b));
+      if (fl.length !== 2) return;
+      const dih = T => dot(faceNormal(T, fl[0]), faceNormal(T, fl[1]));
+      if (Math.abs(dih(TA) - dih(TB)) < 1e-3) return;
+      const moved = f => len(sub(faceCentroid(TH, f), faceCentroid(TA, f)));
+      const [fs, fm] = moved(fl[0]) <= moved(fl[1]) ? fl : [fl[1], fl[0]];
+      let n = faceNormal(TH, fs);
+      if (dot(n, view) < 0) n = mul(n, -1);
+      const mid = mul(add(TH[a], TH[b]), 0.5);
+      out.push({ edge: [a, b], type: dot(sub(faceCentroid(TH, fm), mid), n) >= 0 ? 'V' : 'M' });
+    });
+    return out;
+  };
   const X = [1, 0, 0], O0 = [0, 0, 0];
   const DROOP = 4 * DEG;
   // aU, aL: each half's turn about the spine, from flat (the lower half is taken from its
@@ -869,9 +891,11 @@ let HALF;
   };
   // STEP 16: a tent on its two edges, closing from flat (a = 0) to upright (a = pi)
   const N15 = 14;
+  const S15 = S;
   for (let i = 1; i <= N15; i++) {
     const a = Math.PI * smooth(i / N15);
-    positionsKF(st15, rest(pose(-a / 2, a / 2, 0)), { kf: { duration: 1.8 / N15, ...(i > 1 ? { chain: true } : {}) }, sigma: sig });
+    const first = i > 1 ? { chain: true } : { creases: marks(S15, rest(pose(-Math.PI / 4, Math.PI / 4, 0)), rest(pose(-Math.PI / 2, Math.PI / 2, 0)), st15.camera) };
+    positionsKF(st15, rest(pose(-a / 2, a / 2, 0)), { kf: { duration: 1.8 / N15, ...first }, sigma: sig });
   }
   // STEP 17
   const st = step({
@@ -886,9 +910,10 @@ let HALF;
   const wf = allFaces().filter(wing), nm = norm(wf.reduce((acc, f) => { const n = faceNormal(Tup, f); return add(acc, n[2] < 0 ? mul(n, -1) : n); }, [0, 0, 0]));
   const PITCH = -Math.atan2(nm[0], nm[2]);
   const N16 = 16;
+  const S16 = S, wpose = u => rest(pose(-Math.PI / 2, Math.PI / 2, (Math.PI / 2 - DROOP) * u), PITCH * u, true);
   for (let i = 1; i <= N16; i++) {
-    const u = smooth(i / N16);
-    positionsKF(st, rest(pose(-Math.PI / 2, Math.PI / 2, (Math.PI / 2 - DROOP) * u), PITCH * u, true), { kf: { duration: 2.4 / N16, ...(i > 1 ? { chain: true } : {}) }, sigma: sig });
+    const first = i > 1 ? { chain: true } : { creases: marks(S16, wpose(0.5), wpose(1), st.camera) };
+    positionsKF(st, wpose(smooth(i / N16)), { kf: { duration: 2.4 / N16, ...first }, sigma: sig });
   }
   st.offsetPivot = { state: 0, levels: piv };
 }
