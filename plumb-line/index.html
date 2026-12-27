@@ -134,9 +134,74 @@
   table.spec-table td.tag .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--holedim);margin-right:7px;}
   .example-note{font-size:11.5px;color:var(--ink-soft);background:var(--teal-soft);border:1px solid var(--teal);border-radius:8px;padding:7px 10px;}
   footer.credit{margin-top:18px;text-align:center;color:var(--ink-soft);font-size:11px;}
+  /* ---- phone layout (desktop hides all of these) ---- */
+  .sec-toggle,.tabbar,.phone-results,.frac-bar{display:none;}
+  @media (max-width:860px){
+    button{-webkit-tap-highlight-color:transparent;}
+    .app{padding:14px 12px calc(84px + env(safe-area-inset-bottom));}
+    .masthead{align-items:center;flex-wrap:nowrap;margin-bottom:12px;}
+    .masthead p,.unit-hint,.unit-select label{display:none;}
+    .example-note{font-size:13px;}
+    .layout{gap:0;}
+    input[type=text],select,.masthead select{font-size:16px;min-height:44px;}
+    .btn{min-height:44px;font-size:15px;}
+    .rm-hole{width:44px;height:44px;font-size:20px;}
+    .field label{font-size:13px;}
+    .hint{font-size:13px;}
+    .row{align-items:flex-end;}
+    .checkline{min-height:44px;font-size:15px;}
+    .checkline input{width:22px;height:22px;}
+
+    body[data-view="setup"] .diagram-panel,body[data-view="results"] .form-panel,
+    body[data-view="results"] .example-note{display:none !important;}
+
+    .form-panel{padding:0 16px 16px;gap:0;}
+    section.group{border-bottom:1px solid var(--line);}
+    section.group h2{display:none;}
+    .sec-toggle{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:8px 0;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;}
+    .sec-toggle .t{flex:0 0 auto;font-size:15px;font-weight:600;}
+    .sec-toggle .sum{flex:1;min-width:0;text-align:right;font-size:13.5px;color:var(--ink-soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .sec-toggle .chev{flex:0 0 auto;width:8px;height:8px;border:solid var(--ink-soft);border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 3px 0;}
+    .sec-toggle[aria-expanded="true"] .chev{transform:rotate(225deg);margin-top:4px;}
+    .sec-toggle[aria-expanded="true"] .sum{visibility:hidden;}
+    .sec-toggle[aria-expanded="false"] + h2 + .sec-body{display:none;}
+    .sec-body{padding:2px 0 18px;}
+    #resetBtn{margin-top:16px;}
+
+    .frac-bar{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:10px 0;}
+    .frac-bar button{min-height:44px;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);color:var(--ink);font-family:"IBM Plex Mono",monospace;font-size:14px;cursor:pointer;touch-action:manipulation;}
+    .frac-bar button:active{background:var(--accent-soft);border-color:var(--accent);}
+
+    .diagram-panel{padding:14px;}
+    .stats,.diagram-wrap,.legend,.spec{display:none;}
+    .phone-results{display:flex;flex-direction:column;gap:12px;}
+    .pt-card{border:1px solid var(--line);border-radius:12px;background:var(--panel-2);padding:12px 14px;}
+    .pt-card h3{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:15px;}
+    .pt-num{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;border-radius:12px;background:var(--holedim);color:var(--panel);font-size:13px;font-weight:700;}
+    .pt-main{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+    .pt-k{font-size:13px;color:var(--ink-soft);}
+    .pt-v{font-family:"IBM Plex Mono",monospace;font-size:22px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;}
+    .pt-sub .pt-v{font-size:14px;font-weight:500;color:var(--ink-soft);}
+    .pt-sub{margin-top:8px;}
+    .pt-stud{margin-top:10px;padding-top:9px;border-top:1px solid var(--line);font-size:14px;}
+    .pt-stud.hit{color:var(--teal);font-weight:600;}
+    .mini-box{border:1px solid var(--line);border-radius:12px;background:var(--panel-2);padding:10px;}
+    .mini-box svg{display:block;width:100%;height:auto;touch-action:manipulation;}
+    .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px;}
+    .pick{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+    .seg button,.pick button{min-height:44px;min-width:44px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:14px;cursor:pointer;}
+    .seg button[aria-pressed="true"],.pick button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600;}
+    .mini-cap{margin:10px 0 0;font-size:14px;line-height:1.45;}
+    .phone-results .hint{margin:0;}
+
+    .tabbar{display:grid;grid-template-columns:1fr 1fr;position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--panel);border-top:1px solid var(--line);padding:6px 12px calc(6px + env(safe-area-inset-bottom));gap:8px;}
+    .tabbar button{min-height:48px;border:0;border-radius:10px;background:none;color:var(--ink-soft);font:inherit;font-size:16px;font-weight:600;cursor:pointer;}
+    .tabbar button[aria-current="true"]{background:var(--accent-soft);color:var(--ink);}
+    .tab-warn{display:inline-block;margin-left:7px;width:20px;height:20px;line-height:20px;border-radius:50%;background:var(--warn);color:var(--panel);font-size:13px;font-weight:700;}
+  }
 </style>
 </head>
-<body>
+<body data-view="setup">
 <div class="app">
   <div class="masthead">
     <div>
@@ -159,7 +224,9 @@
     <aside class="panel form-panel" id="formPanel">
 
       <section class="group">
+        <button type="button" class="sec-toggle" aria-expanded="false" aria-controls="body-wall"><span class="t">Wall</span><span class="sum" id="sum-wall"></span><span class="chev"></span></button>
         <h2>Wall</h2>
+        <div class="sec-body" id="body-wall">
         <div class="row">
           <div class="field">
             <label for="wallW">Width <span class="unit-tag">(<span class="u">in</span>)</span></label>
@@ -170,10 +237,13 @@
             <input type="text" inputmode="decimal" id="wallH" value="96">
           </div>
         </div>
+        </div>
       </section>
 
       <section class="group">
+        <button type="button" class="sec-toggle" aria-expanded="false" aria-controls="body-item"><span class="t">Item</span><span class="sum" id="sum-item"></span><span class="chev"></span></button>
         <h2>Item being mounted</h2>
+        <div class="sec-body" id="body-item">
         <div class="row">
           <div class="field">
             <label for="prodName">Name</label>
@@ -190,10 +260,13 @@
             <input type="text" inputmode="decimal" id="prodH" value="7 1/2">
           </div>
         </div>
+        </div>
       </section>
 
       <section class="group">
+        <button type="button" class="sec-toggle" aria-expanded="false" aria-controls="body-holes"><span class="t">Holes</span><span class="sum" id="sum-holes"></span><span class="chev"></span></button>
         <h2>Mounting holes</h2>
+        <div class="sec-body" id="body-holes">
         <div class="field">
           <label for="pattern">Hole pattern</label>
           <select id="pattern">
@@ -247,16 +320,19 @@
           <button class="btn ghost" id="addHoleBtn" type="button">+ Add hole</button>
           <p class="hint">Pick whichever corner each hole is measured from — handy when a spec sheet references different edges for different points.</p>
         </div>
+        </div>
       </section>
 
       <section class="group">
+        <button type="button" class="sec-toggle" aria-expanded="false" aria-controls="body-place"><span class="t">Placement</span><span class="sum" id="sum-place"></span><span class="chev"></span></button>
         <h2>Placement on wall</h2>
+        <div class="sec-body" id="body-place">
         <div class="field">
           <label for="hMode">Horizontal</label>
           <select id="hMode">
             <option value="center" selected>Centered on wall</option>
-            <option value="fromLeft">Distance from left wall to item's left edge</option>
-            <option value="fromRight">Distance from right wall to item's right edge</option>
+            <option value="fromLeft">Left wall to item's left edge</option>
+            <option value="fromRight">Right wall to item's right edge</option>
           </select>
         </div>
         <div class="field" id="hValueField" hidden style="margin-top:8px;">
@@ -267,21 +343,24 @@
         <div class="field" style="margin-top:12px;">
           <label for="vMode">Vertical</label>
           <select id="vMode">
-            <option value="fromFloorCenter" selected>Distance from floor to item's center</option>
-            <option value="fromFloorBottom">Distance from floor to item's bottom edge</option>
-            <option value="fromFloorTop">Distance from floor to item's top edge</option>
-            <option value="fromCeilingTop">Distance from ceiling to item's top edge</option>
-            <option value="fromCeilingCenter">Distance from ceiling to item's center</option>
+            <option value="fromFloorCenter" selected>Floor to item's center</option>
+            <option value="fromFloorBottom">Floor to item's bottom edge</option>
+            <option value="fromFloorTop">Floor to item's top edge</option>
+            <option value="fromCeilingTop">Ceiling to item's top edge</option>
+            <option value="fromCeilingCenter">Ceiling to item's center</option>
           </select>
         </div>
         <div class="field" style="margin-top:8px;">
           <label for="vValue">Height <span class="unit-tag">(<span class="u">in</span>)</span></label>
           <input type="text" inputmode="decimal" id="vValue" value="42">
         </div>
+        </div>
       </section>
 
       <section class="group">
+        <button type="button" class="sec-toggle" aria-expanded="false" aria-controls="body-studs"><span class="t">Studs</span><span class="sum" id="sum-studs"></span><span class="chev"></span></button>
         <h2>Studs</h2>
+        <div class="sec-body" id="body-studs">
         <label class="checkline"><input type="checkbox" id="showStuds" checked> Show stud lines in the diagram</label>
         <div class="stud-group" id="studField">
           <div class="field">
@@ -303,6 +382,7 @@
           </div>
           <p class="hint">Find one stud with a finder, measure it from a wall, and enter it here — the rest are tiled at the spacing above and drawn in the diagram.</p>
         </div>
+        </div>
       </section>
 
       <button class="btn" id="resetBtn" type="button">Reset to example</button>
@@ -311,6 +391,20 @@
     <main class="panel diagram-panel">
       <div class="stats" id="stats"></div>
       <div class="warning" id="warning"></div>
+      <div class="phone-results">
+        <div id="holeCards" style="display:contents;"></div>
+        <p class="hint" id="studNote">Stud results are only as good as the reference stud you entered. Confirm with a stud finder before drilling.</p>
+        <div class="mini-box">
+          <div class="seg">
+            <button type="button" id="viewWall" aria-pressed="true">Whole wall</button>
+            <button type="button" id="viewItem" aria-pressed="false">Item close-up</button>
+          </div>
+          <svg id="mini" viewBox="0 0 320 240" role="img" aria-label="Diagram of the item and its mounting holes" xmlns="http://www.w3.org/2000/svg"></svg>
+          <div class="pick" id="holePick"></div>
+          <p class="mini-cap" id="miniCap"></p>
+        </div>
+        <div id="itemCard"></div>
+      </div>
       <div class="diagram-wrap">
         <svg id="diagram" viewBox="0 0 900 660" xmlns="http://www.w3.org/2000/svg"></svg>
       </div>
@@ -330,6 +424,11 @@
 
   <footer class="credit">Measure twice. All figures scale with the diagram above.</footer>
 </div>
+
+<nav class="tabbar" aria-label="View">
+  <button type="button" id="tabSetup">Setup</button>
+  <button type="button" id="tabResults">Results<span class="tab-warn" id="tabWarn" role="img" aria-label="Check placement" hidden>!</span></button>
+</nav>
 
 <script>
 (function(){
@@ -354,7 +453,7 @@
     }
     var neg = false;
     if(s.charAt(0) === "-"){ neg = true; s = s.slice(1).trim(); }
-    var m = s.match(/^(\d+(?:\.\d+)?)?\s*-?\s*(\d+)\s*\/\s*(\d+)$/);
+    var m = s.match(/^(?:(\d+(?:\.\d+)?)(?:\s+|\s*-\s*))?(\d+)\s*\/\s*(\d+)$/);
     var val;
     if(m && m[2] && m[3]){
       var whole = m[1] ? parseFloat(m[1]) : 0;
@@ -534,6 +633,219 @@
     });
   }
 
+  // ---- studs ----
+  function getStuds(W){
+    var spacing = len("studSpacing", 16), refPos = len("studPos", 0), list = [];
+    if(!(spacing > 0)) return list;
+    var ref = ($("studRefWall").value === "right") ? (W - refPos) : refPos;
+    var phase = ((ref % spacing) + spacing) % spacing;
+    for(var x = phase, guard = 0; x <= W+0.01 && guard < 400; x += spacing, guard++){
+      var xc = Math.max(0, Math.min(x, W));
+      list.push({x:xc, isRef:Math.abs(xc - ref) < 0.01});
+    }
+    return list;
+  }
+
+  // Compare a hole with the nearest stud center. Assumes studs 1 1/2" wide;
+  // the outer 1/4" on each side counts as the edge, not a safe hit.
+  function studCheck(x, studs){
+    if(!studs.length) return {hit:false, text:"No studs on this wall", cell:"—"};
+    var near = studs.reduce(function(a,b){ return Math.abs(b.x-x) < Math.abs(a.x-x) ? b : a; });
+    var off = near.x - x, d = Math.abs(off), dir = off > 0 ? "right" : "left";
+    if(d < 1/32) return {hit:true, text:"Hits stud, dead center", cell:"on center"};
+    if(d <= 0.5) return {hit:true, text:"Hits stud, center is " + fmtDisp(d) + " to the " + dir, cell:fmtDisp(d) + " " + dir};
+    if(d <= 0.75) return {hit:false, text:"At the stud's edge, center is " + fmtDisp(d) + " to the " + dir, cell:fmtDisp(d) + " " + dir};
+    return {hit:false, text:"Misses stud, nearest center is " + fmtDisp(d) + " to the " + dir, cell:fmtDisp(d) + " " + dir};
+  }
+
+  // ---- phone results: cards + small diagram ----
+  var geo = null, selHole = 0, miniView = "wall", miniPts = [];
+
+  function card(head, a, b, c, d, foot){
+    function cell(p){ return '<div><div class="pt-k">' + p[0] + '</div><div class="pt-v">' + fmtDisp(p[1]) + '</div></div>'; }
+    return '<div class="pt-card"><h3>' + head + '</h3><div class="pt-main">' + cell(a) + cell(b) +
+      '</div><div class="pt-main pt-sub">' + cell(c) + cell(d) + '</div>' + (foot || "") + '</div>';
+  }
+
+  function renderPhone(){
+    var g = geo;
+    if(selHole >= g.holes.length) selHole = 0;
+    $("holeCards").innerHTML = g.holes.map(function(h){
+      var foot = "";
+      if(g.studs){
+        var c = studCheck(h.xAbs, g.studs);
+        foot = '<div class="pt-stud' + (c.hit ? " hit" : "") + '">' + c.text + '</div>';
+      }
+      return card('<span class="pt-num">' + h.idx + '</span>Hole ' + h.idx, ["From left wall", h.fromLeft], ["From floor", h.fromFloor],
+        ["From right wall", h.fromRight], ["From ceiling", h.fromCeiling], foot);
+    }).join("");
+    $("studNote").hidden = !g.studs || !g.holes.length;
+    $("itemCard").innerHTML = card(esc(g.name) + " edges", ["Left edge, from left wall", g.left], ["Bottom edge, from floor", g.bottom],
+      ["Right edge, from right wall", g.W-g.right], ["Top edge, from ceiling", g.H-g.top]);
+    $("holePick").innerHTML = g.holes.length < 2 ? "" : g.holes.map(function(h, i){
+      return '<button type="button" data-i="' + i + '" aria-label="Show hole ' + h.idx + '" aria-pressed="' + (i === selHole) + '">' + h.idx + '</button>';
+    }).join("");
+    drawMini();
+    renderSummaries();
+  }
+
+  function drawMini(){
+    var g = geo, svg = $("mini"), out = [], VW = 320;
+    var close = miniView === "item";
+    $("viewWall").setAttribute("aria-pressed", String(!close));
+    $("viewItem").setAttribute("aria-pressed", String(close));
+    miniPts = [];
+    $("miniCap").textContent = "";
+    if(!(g.W>0 && g.H>0 && g.Pw>0 && g.Ph>0)){ svg.innerHTML = ""; return; }
+
+    var w = close ? g.Pw : g.W, h = close ? g.Ph : g.H;
+    var mx = close ? 30 : 8, my = close ? 34 : 8;
+    var k = Math.min((VW-2*mx)/w, (close ? 240 : 290)/h);
+    var x0 = (VW - w*k)/2 - (close ? g.left*k : 0);
+    var VH = Math.max(h*k + 2*my, 110);
+    var base = (VH + h*k)/2 + (close ? g.bottom*k : 0);
+    function sx(v){ return x0 + v*k; }
+    function sy(v){ return base - v*k; }
+    svg.setAttribute("viewBox", "0 0 " + VW + " " + VH.toFixed(1));
+
+    var wt = sy(g.H), wb = sy(0), wl = sx(0), wr = sx(g.W);
+    if(g.studs) g.studs.forEach(function(st){
+      var x = sx(st.x);
+      if(x < -20 || x > VW+20) return;
+      if(close) out.push(svgEl("rect",{x:x-0.75*k,y:wt,width:1.5*k,height:wb-wt,fill:"var(--stud)",opacity:0.22}));
+      out.push(svgEl("line",{x1:x,y1:wt,x2:x,y2:wb,stroke:"var(--stud)","stroke-width":1.2,"stroke-dasharray":"4 4",opacity:0.8}));
+    });
+    out.push(svgEl("rect",{x:wl,y:wt,width:wr-wl,height:wb-wt,fill:"none",stroke:"var(--ink-soft)","stroke-width":1.5}));
+    out.push(svgEl("rect",{x:sx(g.left),y:sy(g.top),width:g.Pw*k,height:g.Ph*k,fill:"var(--accent-soft)",stroke:"var(--accent)","stroke-width":2,rx:2}));
+
+    miniPts = g.holes.map(function(p){ return {x:sx(p.xAbs), y:sy(p.yAbs)}; });
+    var sel = g.holes[selHole], sp = miniPts[selHole];
+    if(sel){
+      var ex = close ? sx(g.left) : wl, ey = close ? sy(g.top) : wb;
+      var dx = close ? sel.ox : sel.fromLeft, dy = close ? sel.oy : sel.fromFloor;
+      var c = "var(--holedim)";
+      out.push(svgEl("line",{x1:ex,y1:sp.y,x2:sp.x,y2:sp.y,stroke:c,"stroke-width":2}));
+      out.push(svgEl("line",{x1:sp.x,y1:sp.y,x2:sp.x,y2:ey,stroke:c,"stroke-width":2}));
+      var chip = function(cx, cy, t){
+        var cw = t.length*8 + 10;
+        cx = Math.max(cw/2+1, Math.min(VW-cw/2-1, cx));
+        cy = Math.max(11, Math.min(VH-11, cy));
+        out.push(svgEl("rect",{x:cx-cw/2,y:cy-10,width:cw,height:20,rx:4,fill:"var(--panel)",stroke:c,"stroke-width":1}));
+        out.push(svgEl("text",{x:cx,y:cy+4.5,"text-anchor":"middle","font-size":13,"font-weight":600,fill:"var(--ink)","font-family":"IBM Plex Mono, monospace"}, esc(t)));
+      };
+      if(close){
+        // labels sit outside the item so they never cover its holes
+        chip((ex+sp.x)/2, sy(g.bottom)+17, fmtDisp(dx));
+        chip(sp.x, ey-17, fmtDisp(dy));
+      } else {
+        var ht = fmtDisp(dx), vt = fmtDisp(dy);
+        var itemL = sx(g.left), hw = ht.length*8+10;
+        chip(itemL-wl > hw+8 ? (wl+itemL)/2 : (ex+sp.x)/2, itemL-wl > hw+8 ? sp.y : sy(g.top)-16, ht);
+        chip(sp.x, Math.max((sp.y+wb)/2, sy(g.bottom)+16), vt);
+      }
+    }
+    var minGap = Infinity;
+    miniPts.forEach(function(a, i){ miniPts.slice(i+1).forEach(function(b){ minGap = Math.min(minGap, Math.hypot(a.x-b.x, a.y-b.y)); }); });
+    // selected hole last so it is on top; number the rest only when they fit
+    miniPts.map(function(_, i){ return i; }).sort(function(a, b){ return (a === selHole) - (b === selHole); }).forEach(function(i){
+      var p = miniPts[i], on = i === selHole, num = on || minGap >= 19;
+      out.push(svgEl("circle",{cx:p.x,cy:p.y,r:num ? 9 : 3.5,fill:on ? "var(--accent)" : "var(--holedim)",stroke:"var(--panel)","stroke-width":1}));
+      if(num) out.push(svgEl("text",{x:p.x,y:p.y+4,"text-anchor":"middle","font-size":12,"font-weight":700,fill:on ? "var(--accent-ink)" : "var(--panel)"}, g.holes[i].idx));
+    });
+    svg.innerHTML = out.join("");
+    if(sel) $("miniCap").textContent = close
+      ? "Hole " + sel.idx + " on the item: " + fmtDisp(sel.ox) + " from its left edge, " + fmtDisp(sel.oy) + " from its top edge."
+      : "Hole " + sel.idx + ": " + fmtDisp(sel.fromLeft) + " from left wall, " + fmtDisp(sel.fromFloor) + " from floor.";
+  }
+
+  function selectHole(i){
+    selHole = i;
+    $("holePick").querySelectorAll("button").forEach(function(b, n){ b.setAttribute("aria-pressed", String(n === i)); });
+    drawMini();
+  }
+  $("holePick").addEventListener("click", function(e){
+    var b = e.target.closest("button");
+    if(b) selectHole(+b.dataset.i);
+  });
+  // Tapping anywhere picks the nearest hole, so small targets still work.
+  $("mini").addEventListener("click", function(e){
+    if(!miniPts.length) return;
+    var r = this.getBoundingClientRect(), f = 320/r.width;
+    var x = (e.clientX-r.left)*f, y = (e.clientY-r.top)*f, best = 0, bd = Infinity;
+    miniPts.forEach(function(p, i){ var d = Math.hypot(p.x-x, p.y-y); if(d < bd){ bd = d; best = i; } });
+    selectHole(best);
+  });
+  $("viewWall").addEventListener("click", function(){ miniView = "wall"; drawMini(); });
+  $("viewItem").addEventListener("click", function(){ miniView = "item"; drawMini(); });
+
+  // ---- phone setup: collapsible sections ----
+  function renderSummaries(){
+    var g = geo, p = $("pattern").value;
+    $("sum-wall").textContent = fmtDisp(g.W) + " × " + fmtDisp(g.H);
+    $("sum-item").textContent = g.name + ", " + fmtDisp(g.Pw) + " × " + fmtDisp(g.Ph);
+    $("sum-holes").textContent =
+      p === "single" ? "Single point" :
+      p === "two" ? "Two, " + fmtDisp(len("twoSpacing",0)) + " apart" :
+      p === "four" ? "Four, " + fmtDisp(len("fourHSpacing",0)) + " × " + fmtDisp(len("fourVSpacing",0)) :
+      "Custom, " + g.holes.length + (g.holes.length === 1 ? " hole" : " holes");
+    var hm = $("hMode").value, vm = $("vMode").value;
+    $("sum-place").textContent = (hm === "center" ? "Centered" : fmtDisp(len("hValue",0)) + (hm === "fromLeft" ? " from left" : " from right")) +
+      ", " + fmtDisp(len("vValue",0)) + (vm.indexOf("fromFloor") === 0 ? " from floor" : " from ceiling");
+    $("sum-studs").textContent = $("showStuds").checked ? fmtDisp(len("studSpacing",16)) + " on center" : "Off";
+  }
+  document.querySelectorAll(".sec-toggle").forEach(function(b){
+    b.addEventListener("click", function(){
+      b.setAttribute("aria-expanded", String(b.getAttribute("aria-expanded") !== "true"));
+    });
+  });
+
+  // ---- phone tabs ----
+  var VIEW_KEY = STORE_KEY + ".view", scrollPos = {setup:0, results:0};
+  function setView(v){
+    var old = document.body.dataset.view;
+    if(old !== v) scrollPos[old] = window.scrollY;
+    document.body.dataset.view = v;
+    $("tabSetup").setAttribute("aria-current", String(v === "setup"));
+    $("tabResults").setAttribute("aria-current", String(v === "results"));
+    if(old !== v) window.scrollTo(0, scrollPos[v]);
+    try{ localStorage.setItem(VIEW_KEY, v); }catch(e){}
+  }
+  $("tabSetup").addEventListener("click", function(){ setView("setup"); });
+  $("tabResults").addEventListener("click", function(){ setView("results"); });
+
+  // ---- phone fraction buttons (the iPhone decimal keypad has no "/" or space) ----
+  var fracBar = document.createElement("div"), fracInput = null;
+  fracBar.className = "frac-bar";
+  fracBar.setAttribute("role", "group");
+  fracBar.setAttribute("aria-label", "Set the fraction");
+  fracBar.innerHTML = ["0","1/8","1/4","3/8","1/2","5/8","3/4","7/8","−1/16","+1/16"].map(function(t, i){
+    return '<button type="button" data-n="' + i + '">' + (i === 0 ? "whole" : t) + '</button>';
+  }).join("");
+  fracBar.firstChild.setAttribute("aria-label", "No fraction");
+  fracBar.addEventListener("mousedown", function(e){ e.preventDefault(); }); // keep the keypad open
+  fracBar.addEventListener("click", function(e){
+    var b = e.target.closest("button");
+    if(!b || !fracInput) return;
+    var n = +b.dataset.n, v = parseLength(fracInput.value, "in");
+    if(!isFinite(v)) v = 0;
+    if(n < 8) v = Math.floor(v + 1e-9) + n/8;
+    else v = Math.max(0, v + (n === 8 ? -1 : 1)/16);
+    fracInput.value = formatLength(v, "in");
+    fracInput.dispatchEvent(new Event("input", {bubbles:true}));
+  });
+  $("formPanel").addEventListener("focusin", function(e){
+    if(e.target.getAttribute("inputmode") !== "decimal" || getUnit() !== "in") return;
+    fracInput = e.target;
+    (fracInput.closest(".row") || fracInput.closest(".field")).after(fracBar);
+  });
+  // Delayed so the layout does not move under a finger that is mid-tap.
+  $("formPanel").addEventListener("focusout", function(){
+    setTimeout(function(){
+      var a = document.activeElement;
+      if(a !== fracInput && !fracBar.contains(a)){ fracBar.remove(); fracInput = null; }
+    }, 300);
+  });
+
   // ---- core geometry + render ----
   function render(){
     var unit = getUnit();
@@ -589,6 +901,7 @@
     } else {
       warnEl.classList.remove("show");
     }
+    $("tabWarn").hidden = !warns.length;
 
     // ---- stats ----
     var statsHtml = "";
@@ -598,17 +911,21 @@
     $("stats").innerHTML = statsHtml;
 
     // ---- spec table ----
+    var studs = $("showStuds").checked ? getStuds(W) : null;
     var rows = "";
     rows += '<tr><td class="tag"><span class="dot" style="background:var(--teal);"></span>' + esc(name) + ' edges</td>' +
-      "<td>" + fmtDisp(productLeft) + "</td><td>" + fmtDisp(W-productRight) + "</td><td>" + fmtDisp(productBottom) + "</td><td>" + fmtDisp(H-productTop) + "</td></tr>";
+      "<td>" + fmtDisp(productLeft) + "</td><td>" + fmtDisp(W-productRight) + "</td><td>" + fmtDisp(productBottom) + "</td><td>" + fmtDisp(H-productTop) + "</td>" + (studs ? "<td>—</td>" : "") + "</tr>";
     holes.forEach(function(h){
       rows += '<tr><td class="tag"><span class="dot"></span>Hole ' + h.idx + "</td>" +
-        "<td>" + fmtDisp(h.fromLeft) + "</td><td>" + fmtDisp(h.fromRight) + "</td><td>" + fmtDisp(h.fromFloor) + "</td><td>" + fmtDisp(h.fromCeiling) + "</td></tr>";
+        "<td>" + fmtDisp(h.fromLeft) + "</td><td>" + fmtDisp(h.fromRight) + "</td><td>" + fmtDisp(h.fromFloor) + "</td><td>" + fmtDisp(h.fromCeiling) + "</td>" + (studs ? "<td>" + studCheck(h.xAbs, studs).cell + "</td>" : "") + "</tr>";
     });
     $("specTable").innerHTML =
-      "<tr><th>Point</th><th>From left wall</th><th>From right wall</th><th>From floor (AFF)</th><th>From ceiling</th></tr>" + rows;
+      "<tr><th>Point</th><th>From left wall</th><th>From right wall</th><th>From floor (AFF)</th><th>From ceiling</th>" + (studs ? "<th>To nearest stud</th>" : "") + "</tr>" + rows;
 
     drawDiagram(W, H, Pw, Ph, productLeft, productRight, productBottom, productTop, holes, name);
+
+    geo = {W:W, H:H, Pw:Pw, Ph:Ph, left:productLeft, right:productRight, bottom:productBottom, top:productTop, holes:holes, name:name, studs:studs};
+    renderPhone();
   }
 
   function drawDiagram(W, H, Pw, Ph, pLeft, pRight, pBottom, pTop, holes, name){
@@ -666,22 +983,16 @@
     // studs
     if($("showStuds").checked){
       var spacing = len("studSpacing", 16);
-      var refWall = $("studRefWall").value;
-      var refPos = len("studPos", 0);
       if(spacing > 0){
-        var refXLeft = (refWall === "right") ? (W - refPos) : refPos;
-        var phase = ((refXLeft % spacing) + spacing) % spacing;
-        var guard = 0;
-        for(var x = phase; x <= W+0.01 && guard < 400; x += spacing, guard++){
-          var xc = Math.max(0, Math.min(x, W));
-          var isRef = Math.abs(xc - refXLeft) < 0.01;
-          var xs = sx(xc);
+        getStuds(W).forEach(function(st){
+          var isRef = st.isRef;
+          var xs = sx(st.x);
           out.push(svgEl("line",{x1:xs,y1:wallTopY,x2:xs,y2:wallBottomY,stroke:stud,"stroke-width":isRef?2:1.1,"stroke-dasharray":isRef?"":"5 5",opacity:isRef?0.95:0.6}));
           if(isRef){
             out.push(svgEl("circle",{cx:xs,cy:wallBottomY+10,r:3,fill:stud}));
             out.push(svgEl("text",{x:xs,y:wallBottomY+22,"text-anchor":"middle","font-size":9.5,fill:stud,"font-weight":600,"letter-spacing":"0.5px"}, "REF"));
           }
-        }
+        });
         out.push(svgEl("text",{x:wallLeftX+6,y:wallTopY+16,"font-size":10.5,fill:stud,"font-family":"IBM Plex Mono, monospace"}, esc(fmtDisp(spacing)+" O.C. studs")));
       }
     }
@@ -807,7 +1118,8 @@
   });
 
   $("resetBtn").addEventListener("click", function(){
-    try{ localStorage.removeItem(STORE_KEY); }catch(e){}
+    if(!window.confirm("Reset to the example? This erases the measurements you entered.")) return;
+    try{ localStorage.removeItem(STORE_KEY); localStorage.removeItem(VIEW_KEY); }catch(e){}
     location.reload();
   });
 
@@ -815,6 +1127,10 @@
   currentUnit = $("unit").value;
   $("exampleNote").hidden = restored;
   renderAll();
+  if(!restored) document.querySelector(".sec-toggle").setAttribute("aria-expanded", "true");
+  var savedView = null;
+  try{ savedView = localStorage.getItem(VIEW_KEY); }catch(e){}
+  setView(savedView === "results" ? "results" : "setup");
 })();
 </script>
 </body>
