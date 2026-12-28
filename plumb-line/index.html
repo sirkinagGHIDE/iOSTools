@@ -332,7 +332,9 @@
           <select id="hMode">
             <option value="center" selected>Centered on wall</option>
             <option value="fromLeft">Left wall to item's left edge</option>
+            <option value="fromLeftCenter">Left wall to item's center</option>
             <option value="fromRight">Right wall to item's right edge</option>
+            <option value="fromRightCenter">Right wall to item's center</option>
           </select>
         </div>
         <div class="field" id="hValueField" hidden style="margin-top:8px;">
@@ -789,7 +791,7 @@
       p === "four" ? "Four, " + fmtDisp(len("fourHSpacing",0)) + " × " + fmtDisp(len("fourVSpacing",0)) :
       "Custom, " + g.holes.length + (g.holes.length === 1 ? " hole" : " holes");
     var hm = $("hMode").value, vm = $("vMode").value;
-    $("sum-place").textContent = (hm === "center" ? "Centered" : fmtDisp(len("hValue",0)) + (hm === "fromLeft" ? " from left" : " from right")) +
+    $("sum-place").textContent = (hm === "center" ? "Centered" : fmtDisp(len("hValue",0)) + (hm.indexOf("fromLeft") === 0 ? " from left" : " from right")) +
       ", " + fmtDisp(len("vValue",0)) + (vm.indexOf("fromFloor") === 0 ? " from floor" : " from ceiling");
     $("sum-studs").textContent = $("showStuds").checked ? fmtDisp(len("studSpacing",16)) + " on center" : "Off";
   }
@@ -861,7 +863,9 @@
     var productLeft, productBottom;
     if(hMode === "center") productLeft = (W - Pw) / 2;
     else if(hMode === "fromLeft") productLeft = hValue;
-    else productLeft = W - hValue - Pw;
+    else if(hMode === "fromLeftCenter") productLeft = hValue - Pw/2;
+    else if(hMode === "fromRightCenter") productLeft = W - hValue - Pw/2;
+    else productLeft = W - hValue - Pw; // fromRight
     var productRight = productLeft + Pw;
 
     if(vMode === "fromFloorBottom") productBottom = vValue;
