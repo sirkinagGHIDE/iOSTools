@@ -135,13 +135,13 @@
   .example-note{font-size:11.5px;color:var(--ink-soft);background:var(--teal-soft);border:1px solid var(--teal);border-radius:8px;padding:7px 10px;}
   footer.credit{margin-top:18px;text-align:center;color:var(--ink-soft);font-size:11px;}
   /* ---- phone layout (desktop hides all of these) ---- */
-  .sec-toggle,.tabbar,.phone-results,.frac-bar{display:none;}
+  .sec-toggle,.tabbar,.phone-results,.frac-bar,.example-note{display:none;}
   @media (max-width:860px){
     button{-webkit-tap-highlight-color:transparent;}
     .app{padding:14px 12px calc(84px + env(safe-area-inset-bottom));}
     .masthead{align-items:center;flex-wrap:nowrap;margin-bottom:12px;}
     .masthead p,.unit-hint,.unit-select label{display:none;}
-    .example-note{font-size:13px;}
+    .example-note{display:block;font-size:13px;}
     .layout{gap:0;}
     input[type=text],select,.masthead select{font-size:16px;min-height:44px;}
     .btn{min-height:44px;font-size:15px;}
@@ -218,7 +218,7 @@
   </div>
   <p class="unit-hint">Inches accept fractions — try <code>34 1/2</code> or <code>3/4</code> — snapped to the nearest 1/16&Prime;. Switching units converts every field automatically.</p>
 
-  <div id="exampleNote" class="example-note" style="margin-bottom:16px;">Showing a sample layout — a floating shelf. Edit any field to switch it to your own wall and hardware.</div>
+  <div id="exampleNote" class="example-note" style="margin-bottom:16px;">Enter your wall, item and mounting hole measurements to see exactly where to drill.</div>
 
   <div class="layout">
     <aside class="panel form-panel" id="formPanel">
